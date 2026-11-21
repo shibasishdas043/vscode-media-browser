@@ -10,12 +10,14 @@ export function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri
 
   const nonce = generateNonce();
 
+  // Multi-IDE and Fork compatible CSP:
+  // Supports standard VS Code, Google Antigravity, Cursor, Windsurf, VSCodium, Theia, Code-Server, and future forks
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} https: http: data: blob:; media-src ${webview.cspSource} https: http: data: blob:; font-src ${webview.cspSource} https: http: data:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} https: http: data: blob: vscode-file: vscode-resource:; media-src ${webview.cspSource} https: http: data: blob: vscode-file: vscode-resource:; font-src ${webview.cspSource} https: http: data: vscode-file:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}' ${webview.cspSource};">
   <title>Media Browser</title>
   <link rel="stylesheet" href="${cssUri}" />
 </head>
@@ -34,4 +36,3 @@ function generateNonce(): string {
   }
   return text;
 }
-

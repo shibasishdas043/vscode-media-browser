@@ -9,7 +9,7 @@
     "url": "https://github.com/media-tools/media-browser"
   },
   "engines": {
-    "vscode": "^1.90.0"
+    "vscode": "^1.75.0"
   },
   "categories": [
     "Visualization",
@@ -152,7 +152,7 @@
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "@types/vscode": "^1.90.0",
+    "@types/vscode": "~1.75.0",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2"
   }

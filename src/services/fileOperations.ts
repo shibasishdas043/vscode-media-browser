@@ -24,8 +24,14 @@ export async function revealInOS(filePath: string): Promise<void> {
   try {
     const uri = vscode.Uri.file(filePath);
     await vscode.commands.executeCommand('revealFileInOS', uri);
-  } catch (err: any) {
-    vscode.window.showErrorMessage(`Failed to reveal in OS: ${err?.message || err}`);
+  } catch {
+    // Fallback for browser-based, cloud, or fork IDEs without native OS windowing
+    try {
+      const uri = vscode.Uri.file(filePath);
+      await vscode.commands.executeCommand('revealInExplorer', uri);
+    } catch (err: any) {
+      vscode.window.showErrorMessage(`Failed to reveal file: ${err?.message || err}`);
+    }
   }
 }
 
