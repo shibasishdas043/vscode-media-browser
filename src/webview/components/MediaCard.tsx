@@ -1,6 +1,5 @@
 import React, { useRef, useState, useEffect, useCallback, memo } from 'react';
 import {
-  Maximize2,
   ExternalLink,
   Copy,
   FolderOpen,
@@ -133,16 +132,6 @@ export const MediaCard: React.FC<MediaCardProps> = memo(({
           title="Reveal in File Explorer"
         >
           <FolderOpen size={12} />
-        </button>
-        <button
-          className="card-action-btn"
-          onClick={(e) => {
-            e.stopPropagation();
-            onOpenLightbox(item);
-          }}
-          title="Quick preview (Lightbox)"
-        >
-          <Maximize2 size={12} />
         </button>
       </div>
 
