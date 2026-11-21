@@ -88,3 +88,4 @@ export function useMediaFilter(items: MediaItem[]) {
     clearFilters,
   };
 }
+

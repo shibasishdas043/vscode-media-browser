@@ -94,3 +94,4 @@ export async function selectFolderDialog(defaultFolder: string): Promise<string 
   }
   return undefined;
 }
+

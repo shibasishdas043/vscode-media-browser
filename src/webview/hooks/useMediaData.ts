@@ -87,3 +87,4 @@ export function useMediaData() {
     rescan,
   };
 }
+

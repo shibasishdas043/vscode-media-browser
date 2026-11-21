@@ -19,3 +19,4 @@ export function isSupportedMedia(filePath: string): boolean {
 export function getNormalizedExtension(filePath: string): string {
   return path.extname(filePath).toLowerCase();
 }
+

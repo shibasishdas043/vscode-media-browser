@@ -38,3 +38,4 @@ export function useLightbox(filteredItems: MediaItem[]) {
     handlePrev,
   };
 }
+

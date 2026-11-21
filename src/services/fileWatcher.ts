@@ -51,3 +51,4 @@ export class FolderWatcher implements vscode.Disposable {
     }
   }
 }
+

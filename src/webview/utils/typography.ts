@@ -17,3 +17,4 @@ export function registerDynamicFontFace(fontId: string, fontUri: string): string
 
   return fontName;
 }
+

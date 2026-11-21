@@ -141,3 +141,4 @@ export async function getDirectSubfolders(parentPath: string): Promise<Subfolder
     return [];
   }
 }
+

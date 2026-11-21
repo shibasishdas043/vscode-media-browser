@@ -34,3 +34,4 @@ function generateNonce(): string {
   }
   return text;
 }
+

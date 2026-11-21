@@ -60,7 +60,7 @@ export class MediaTreeProvider implements vscode.TreeDataProvider<MediaFolderTre
 
       items.push(
         new MediaFolderTreeItem(
-          'Open Workspace Media',
+          'Open Media Browser in Tab',
           vscode.TreeItemCollapsibleState.None,
           undefined,
           true,
@@ -154,3 +154,4 @@ export class MediaTreeProvider implements vscode.TreeDataProvider<MediaFolderTre
     }
   }
 }
+

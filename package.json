@@ -29,6 +29,7 @@
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
+    "onStartupFinished",
     "onCommand:mediaBrowser.open",
     "onCommand:mediaBrowser.openFolder",
     "onCommand:mediaBrowser.openFromContextMenu",
@@ -38,9 +39,9 @@
     "commands": [
       {
         "command": "mediaBrowser.open",
-        "title": "Open Workspace Media",
+        "title": "Open Media Browser in Tab",
         "category": "Media Browser",
-        "icon": "$(folder-library)"
+        "icon": "$(file-media)"
       },
       {
         "command": "mediaBrowser.openFolder",
@@ -68,16 +69,28 @@
           "when": "resourceScheme == file"
         }
       ],
+      "editor/title": [
+        {
+          "command": "mediaBrowser.open",
+          "group": "navigation",
+          "when": "!mediaBrowserActive"
+        }
+      ],
       "view/title": [
         {
-          "command": "mediaBrowser.openFolder",
+          "command": "mediaBrowser.open",
           "when": "view == mediaBrowser.foldersView",
           "group": "navigation@1"
         },
         {
-          "command": "mediaBrowser.refresh",
+          "command": "mediaBrowser.openFolder",
           "when": "view == mediaBrowser.foldersView",
           "group": "navigation@2"
+        },
+        {
+          "command": "mediaBrowser.refresh",
+          "when": "view == mediaBrowser.foldersView",
+          "group": "navigation@3"
         }
       ]
     },

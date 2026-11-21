@@ -9,7 +9,18 @@ export function activate(context: vscode.ExtensionContext) {
 
   // Register Tree View in Activity Bar
   const treeDataProvider = new MediaTreeProvider();
-  vscode.window.registerTreeDataProvider('mediaBrowser.foldersView', treeDataProvider);
+  const treeView = vscode.window.createTreeView('mediaBrowser.foldersView', {
+    treeDataProvider,
+    showCollapseAll: true,
+  });
+
+  // When the user clicks the Media Browser icon in the Activity Bar,
+  // automatically open the Media Browser in a new editor tab!
+  treeView.onDidChangeVisibility((e) => {
+    if (e.visible) {
+      MediaBrowserPanel.createOrShow(context.extensionUri);
+    }
+  });
 
   // Command: Open workspace media
   const openCmd = vscode.commands.registerCommand('mediaBrowser.open', () => {
@@ -69,6 +80,7 @@ export function activate(context: vscode.ExtensionContext) {
   statusBarItem.show();
 
   context.subscriptions.push(
+    treeView,
     openCmd,
     openFolderCmd,
     openFromContextMenuCmd,
