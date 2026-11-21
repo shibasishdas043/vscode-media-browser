@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" fill="none">
+  <!-- Base Squircle (Flat Royal Blue) -->
+  <rect x="8" y="8" width="240" height="240" rx="48" fill="#2563EB" />
+
+  <!-- Outer White Frame Card -->
+  <rect x="36" y="36" width="184" height="184" rx="28" fill="#FFFFFF" />
+
+  <!-- Inner Dark Viewport with clipPath -->
+  <defs>
+    <clipPath id="viewportClip">
+      <rect x="46" y="46" width="164" height="164" rx="20" />
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#viewportClip)">
+    <rect x="46" y="46" width="164" height="164" fill="#0F172A" />
+
+    <!-- Sun (Flat Warm Amber) -->
+    <circle cx="95" cy="89" r="19" fill="#FBBF24" />
+
+    <!-- Back Mountain (Flat Indigo) -->
+    <polygon points="85,215 146,116 210,215" fill="#6366F1" />
+
+    <!-- Front Mountain (Flat Sky Blue) -->
+    <polygon points="46,215 96,142 165,215" fill="#0EA5E9" />
+  </g>
+
+  <!-- Media Play Badge (Flat Coral Rose with Clean White Border) -->
+  <circle cx="194" cy="194" r="34" fill="#FFFFFF" />
+  <circle cx="194" cy="194" r="28" fill="#F43F5E" />
+
+  <!-- Clean White Play Triangle -->
+  <polygon points="188,180 188,208 208,194" fill="#FFFFFF" />
+</svg>
+
