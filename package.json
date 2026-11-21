@@ -1,0 +1,146 @@
+{
+  "name": "media-browser",
+  "displayName": "Media Browser",
+  "description": "A fast, beautiful, and scalable media browser for images, videos, audio, SVGs, and fonts inside VS Code.",
+  "version": "0.1.0",
+  "publisher": "media-tools",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/media-tools/media-browser"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Visualization",
+    "Media",
+    "Other"
+  ],
+  "keywords": [
+    "media",
+    "image",
+    "video",
+    "audio",
+    "svg",
+    "gallery",
+    "browser",
+    "assets",
+    "preview"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onCommand:mediaBrowser.open",
+    "onCommand:mediaBrowser.openFolder",
+    "onCommand:mediaBrowser.openFromContextMenu",
+    "onView:mediaBrowser.foldersView"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "mediaBrowser.open",
+        "title": "Open Workspace Media",
+        "category": "Media Browser",
+        "icon": "$(folder-library)"
+      },
+      {
+        "command": "mediaBrowser.openFolder",
+        "title": "Browse Folder...",
+        "category": "Media Browser",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "mediaBrowser.openFromContextMenu",
+        "title": "Open in Media Browser",
+        "category": "Media Browser"
+      },
+      {
+        "command": "mediaBrowser.refresh",
+        "title": "Refresh Media",
+        "category": "Media Browser",
+        "icon": "$(refresh)"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "mediaBrowser.openFromContextMenu",
+          "group": "navigation@1",
+          "when": "resourceScheme == file"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "mediaBrowser.openFolder",
+          "when": "view == mediaBrowser.foldersView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "mediaBrowser.refresh",
+          "when": "view == mediaBrowser.foldersView",
+          "group": "navigation@2"
+        }
+      ]
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "media-browser-container",
+          "title": "Media Browser",
+          "icon": "resources/media-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "media-browser-container": [
+        {
+          "id": "mediaBrowser.foldersView",
+          "name": "Media Explorer",
+          "type": "tree"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Media Browser",
+      "properties": {
+        "mediaBrowser.defaultView": {
+          "type": "string",
+          "enum": [
+            "grid",
+            "list"
+          ],
+          "default": "grid",
+          "description": "Default view layout for media files."
+        },
+        "mediaBrowser.defaultThumbnailSize": {
+          "type": "number",
+          "default": 180,
+          "description": "Default thumbnail size in pixels for grid view."
+        },
+        "mediaBrowser.includeSubfoldersByDefault": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether to include subfolders recursively by default."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.js --production",
+    "compile": "node esbuild.js",
+    "watch": "node esbuild.js --watch",
+    "test": "node tests/test-suite.js"
+  },
+  "dependencies": {
+    "lucide-react": "^1.77.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@types/vscode": "^1.90.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  }
+}

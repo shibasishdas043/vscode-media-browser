@@ -1,0 +1,13 @@
+.vscode/**
+.vscode-test/**
+src/**
+scripts/**
+tests/**
+sample-media/**
+tsconfig.json
+esbuild.js
+*.tsbuildinfo
+.git/**
+.gitignore
+node_modules/**
+

@@ -1,0 +1,134 @@
+import React from 'react';
+import {
+  Folder,
+  FolderOpen,
+  FolderTree,
+  Layers,
+  RefreshCw,
+  ChevronRight,
+  HardDrive
+} from 'lucide-react';
+import { vscode } from '../vscode';
+
+interface HeaderProps {
+  folder: string;
+  folderName: string;
+  totalCount: number;
+  formattedTotalSize: string;
+  recursive: boolean;
+  onToggleRecursive: () => void;
+  onRefresh: () => void;
+  onToggleDrawer: () => void;
+  drawerOpen: boolean;
+}
+
+export const Header: React.FC<HeaderProps> = ({
+  folder,
+  folderName,
+  totalCount,
+  formattedTotalSize,
+  recursive,
+  onToggleRecursive,
+  onRefresh,
+  onToggleDrawer,
+  drawerOpen,
+}) => {
+  // Split path for breadcrumbs
+  const normalized = folder.replace(/\\/g, '/');
+  const segments = normalized.split('/').filter(Boolean);
+
+  const handleBreadcrumbClick = (index: number) => {
+    // Reconstruct path up to index
+    const isWindows = folder.includes('\\') || folder.match(/^[A-Za-z]:/);
+    const slice = segments.slice(0, index + 1);
+    let targetPath = '';
+
+    if (isWindows && slice[0].endsWith(':')) {
+      targetPath = slice.join('\\');
+      if (slice.length === 1) targetPath += '\\';
+    } else {
+      targetPath = '/' + slice.join('/');
+    }
+
+    vscode.postMessage({
+      type: 'scanFolder',
+      folderPath: targetPath,
+      recursive,
+    });
+  };
+
+  return (
+    <header className="app-header">
+      <div className="header-top">
+        <div className="folder-title-row">
+          <button
+            className={`btn-icon ${drawerOpen ? 'active' : ''}`}
+            onClick={onToggleDrawer}
+            title="Toggle Subfolder Navigation Tree"
+          >
+            <FolderTree size={16} />
+          </button>
+
+          <div className="folder-icon-badge">
+            <FolderOpen size={18} />
+          </div>
+
+          <div className="breadcrumbs">
+            {segments.map((seg, idx) => {
+              const isLast = idx === segments.length - 1;
+              return (
+                <React.Fragment key={idx}>
+                  {idx > 0 && <ChevronRight size={12} style={{ opacity: 0.4 }} />}
+                  <span
+                    className={`breadcrumb-item ${isLast ? 'active' : ''}`}
+                    onClick={() => handleBreadcrumbClick(idx)}
+                    title={seg}
+                  >
+                    {idx === 0 && (folder.includes(':') || folder.startsWith('/')) ? (
+                      <HardDrive size={13} style={{ marginRight: 2 }} />
+                    ) : null}
+                    {seg}
+                  </span>
+                </React.Fragment>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="header-actions">
+          <button
+            className={`btn btn-secondary ${recursive ? 'active' : ''}`}
+            onClick={onToggleRecursive}
+            title={recursive ? 'Recursion enabled (searching subfolders)' : 'Only current folder'}
+            style={{
+              borderColor: recursive ? 'var(--mb-accent)' : undefined,
+              color: recursive ? 'var(--mb-accent)' : undefined,
+              background: recursive ? 'rgba(137, 180, 250, 0.12)' : undefined,
+            }}
+          >
+            <Layers size={14} />
+            <span>Subfolders: {recursive ? 'ON' : 'OFF'}</span>
+          </button>
+
+          <button
+            className="btn btn-secondary"
+            onClick={() => vscode.postMessage({ type: 'selectFolder' })}
+            title="Select another folder on disk"
+          >
+            <Folder size={14} />
+            <span>Choose Folder</span>
+          </button>
+
+          <button
+            className="btn-icon"
+            onClick={onRefresh}
+            title="Refresh folder media"
+          >
+            <RefreshCw size={15} />
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+};
+
