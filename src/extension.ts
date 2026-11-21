@@ -13,33 +13,40 @@ export function activate(context: vscode.ExtensionContext) {
     treeDataProvider,
   });
 
-  const openTabAndCloseSidebar = () => {
-    MediaBrowserPanel.createOrShow(context.extensionUri);
+  let isHandlingVisibility = false;
+
+  const handleActivityBarClick = () => {
+    if (isHandlingVisibility) return;
+    isHandlingVisibility = true;
+
+    // 1. Immediately request sidebar closure & editor focus on tick 0
     vscode.commands.executeCommand('workbench.action.closeSidebar');
+    vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
+
+    // 2. Open or reveal Media Browser in the editor area
+    MediaBrowserPanel.createOrShow(context.extensionUri);
+
     setTimeout(() => {
-      vscode.commands.executeCommand('workbench.action.closeSidebar');
-    }, 40);
-    setTimeout(() => {
-      vscode.commands.executeCommand('workbench.action.closeSidebar');
-    }, 120);
+      isHandlingVisibility = false;
+    }, 200);
   };
 
-  // If already open or restored on startup, immediately dismiss sidebar & open tab
+  // If already open or restored on startup, dismiss sidebar & open tab
   if (treeView.visible) {
-    openTabAndCloseSidebar();
+    handleActivityBarClick();
   }
 
   // When the user clicks the Media Browser icon in the Activity Bar,
-  // directly open the Media Browser in a new editor tab and dismiss the sidebar!
+  // directly open the Media Browser in a new editor tab and dismiss the sidebar
   treeView.onDidChangeVisibility((e) => {
     if (e.visible) {
-      openTabAndCloseSidebar();
+      handleActivityBarClick();
     }
   });
 
   // Command: Open workspace media
   const openCmd = vscode.commands.registerCommand('mediaBrowser.open', () => {
-    openTabAndCloseSidebar();
+    MediaBrowserPanel.createOrShow(context.extensionUri);
   });
 
   // Command: Browse specific folder via dialog
