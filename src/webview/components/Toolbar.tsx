@@ -4,14 +4,6 @@ import {
   X,
   LayoutGrid,
   List,
-  Sparkles,
-  SlidersHorizontal,
-  Image as ImageIcon,
-  Video,
-  Music,
-  Code,
-  Type as TypeIcon,
-  Box,
   Eye,
   Grid
 } from 'lucide-react';
@@ -67,20 +59,11 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   checkerboard,
   onToggleCheckerboard,
 }) => {
-  const filterTabs: { type: MediaType | 'all'; label: string; icon: React.ReactNode; count: number }[] = [
-    { type: 'all', label: 'All Media', icon: <Sparkles size={13} />, count: stats.totalCount },
-    { type: 'image', label: 'Images', icon: <ImageIcon size={13} />, count: stats.countsByType.image || 0 },
-    { type: 'video', label: 'Videos', icon: <Video size={13} />, count: stats.countsByType.video || 0 },
-    { type: 'audio', label: 'Audio', icon: <Music size={13} />, count: stats.countsByType.audio || 0 },
-    { type: 'svg', label: 'SVGs', icon: <Code size={13} />, count: stats.countsByType.svg || 0 },
-    { type: 'font', label: 'Fonts', icon: <TypeIcon size={13} />, count: stats.countsByType.font || 0 },
-    { type: '3d', label: '3D Models', icon: <Box size={13} />, count: stats.countsByType['3d'] || 0 },
-  ];
-
   return (
     <div className="toolbar-container" style={{ padding: '0 20px', marginTop: 12 }}>
-      {/* Primary Row: Search & View Options */}
+      {/* Primary Toolbar Row */}
       <div className="toolbar-primary">
+        {/* Search Box */}
         <div className="search-box">
           <Search size={15} className="search-icon" />
           <input
@@ -98,11 +81,48 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         </div>
 
         <div className="toolbar-controls">
+          {/* Dedicated Media Type Filter Dropdown */}
+          <select
+            className="sort-select"
+            value={selectedType}
+            onChange={(e) => {
+              onSelectType(e.target.value as MediaType | 'all');
+              onSelectExt(null);
+            }}
+            title="Filter by media type"
+          >
+            <option value="all">Type: All Media ({stats.totalCount})</option>
+            <option value="image">Type: Images ({stats.countsByType.image || 0})</option>
+            <option value="video">Type: Videos ({stats.countsByType.video || 0})</option>
+            <option value="audio">Type: Audio ({stats.countsByType.audio || 0})</option>
+            <option value="svg">Type: SVGs ({stats.countsByType.svg || 0})</option>
+            <option value="font">Type: Fonts ({stats.countsByType.font || 0})</option>
+            <option value="3d">Type: 3D Models ({stats.countsByType['3d'] || 0})</option>
+          </select>
+
+          {/* Extension Filter Dropdown (visible when files have multiple extensions) */}
+          {availableExts.length > 1 && (
+            <select
+              className="sort-select"
+              value={selectedExt || 'all'}
+              onChange={(e) => onSelectExt(e.target.value === 'all' ? null : e.target.value)}
+              title="Filter by specific file extension"
+            >
+              <option value="all">Ext: All Extensions</option>
+              {availableExts.map(({ ext, count }) => (
+                <option key={ext} value={ext}>
+                  {ext} ({count})
+                </option>
+              ))}
+            </select>
+          )}
+
           {/* Sort Dropdown */}
           <select
             className="sort-select"
             value={sortBy}
             onChange={(e) => onSortChange(e.target.value as SortOption)}
+            title="Sort media files"
           >
             <option value="name-asc">Sort: Name (A to Z)</option>
             <option value="name-desc">Sort: Name (Z to A)</option>
@@ -167,48 +187,6 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           </div>
         </div>
       </div>
-
-      {/* Secondary Row: Media Type Filter Tabs */}
-      <div className="filter-tabs">
-        {filterTabs.map((tab) => {
-          // If count is 0 and not 'all', still show or hide? Showing all gives a clean consistent UI
-          const isActive = selectedType === tab.type;
-          return (
-            <button
-              key={tab.type}
-              className={`filter-pill ${isActive ? 'active' : ''}`}
-              onClick={() => {
-                onSelectType(tab.type);
-                onSelectExt(null); // reset ext filter when switching type
-              }}
-            >
-              {tab.icon}
-              <span>{tab.label}</span>
-              <span className="pill-count">{tab.count}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Extension chips (if any) */}
-      {availableExts.length > 1 && (
-        <div className="extension-chips">
-          <span style={{ fontSize: 11, opacity: 0.5, marginRight: 4 }}>Extensions:</span>
-          {availableExts.map(({ ext, count }) => {
-            const isSelected = selectedExt === ext;
-            return (
-              <button
-                key={ext}
-                className={`ext-chip ${isSelected ? 'active' : ''}`}
-                onClick={() => onSelectExt(isSelected ? null : ext)}
-              >
-                {ext} <span style={{ opacity: 0.6, fontSize: 10 }}>({count})</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
     </div>
   );
 };
-
