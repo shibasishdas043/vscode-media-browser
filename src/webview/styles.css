@@ -19,7 +19,7 @@
   --mb-radius-md: 8px;
   --mb-radius-lg: 12px;
   --mb-radius-xl: 16px;
-  --mb-transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  --mb-transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
 }
 
 * {
@@ -416,6 +416,13 @@ body {
 .media-content {
   flex: 1;
   padding: 20px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  contain: paint;
+  transform: translateZ(0);
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scroll-behavior: smooth;
 }
 
 /* Media Grid */
@@ -424,6 +431,7 @@ body {
   grid-template-columns: repeat(auto-fill, minmax(var(--grid-size, 180px), 1fr));
   gap: 14px;
   align-items: stretch;
+  contain: layout style;
 }
 
 /* Media Card */
@@ -436,13 +444,17 @@ body {
   border-radius: 8px;
   overflow: hidden;
   cursor: pointer;
-  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+  content-visibility: auto;
+  contain-intrinsic-size: 190px 160px;
+  contain: layout paint style;
+  transform: translateZ(0);
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
 }
 .media-card:hover {
   background: rgba(36, 40, 56, 0.85);
   border-color: rgba(255, 255, 255, 0.2);
-  transform: translateY(-2px);
+  transform: translateY(-2px) translateZ(0);
   box-shadow: 0 10px 24px -4px rgba(0, 0, 0, 0.45);
 }
 .media-card.selected {
@@ -460,6 +472,7 @@ body {
   justify-content: center;
   overflow: hidden;
   background: radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.02) 0%, rgba(0, 0, 0, 0.3) 100%), #12141c;
+  contain: strict;
 }
 
 .card-img {
@@ -467,10 +480,12 @@ body {
   height: 100%;
   object-fit: cover;
   display: block;
-  transition: transform 0.25s ease;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .media-card:hover .card-img {
-  transform: scale(1.03);
+  transform: scale(1.03) translateZ(0);
 }
 
 .card-img.contain {
@@ -514,22 +529,24 @@ body {
   right: 6px;
   display: inline-flex;
   align-items: center;
-  background: rgba(15, 23, 42, 0.85);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: rgba(15, 23, 42, 0.88);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 6px;
   padding: 2px;
   gap: 1px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
   opacity: 0;
-  transform: translateY(-2px);
-  transition: opacity 0.18s ease, transform 0.18s ease;
+  pointer-events: none;
+  transform: translateY(-2px) translateZ(0);
+  transition: opacity 0.15s ease, transform 0.15s ease;
   z-index: 10;
 }
 .media-card:hover .card-actions-overlay {
   opacity: 1;
-  transform: translateY(0);
+  pointer-events: auto;
+  transform: translateY(0) translateZ(0);
 }
 
 .card-action-btn {
@@ -543,7 +560,7 @@ body {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease;
   padding: 0;
 }
 .card-action-btn:hover {
@@ -615,19 +632,26 @@ body {
 
 .wave-bars {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: 3px;
-  height: 28px;
+  height: 24px;
 }
 .wave-bar {
   width: 3px;
+  height: 24px;
   background: #f472b6;
   border-radius: 2px;
+  transform-origin: bottom center;
+  transform: scaleY(0.2);
+  opacity: 0.4;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+.wave-bar.animating {
   animation: wave 1.2s ease-in-out infinite alternate;
 }
 @keyframes wave {
-  0% { height: 5px; opacity: 0.3; }
-  100% { height: 24px; opacity: 1; }
+  0% { transform: scaleY(0.2); opacity: 0.4; }
+  100% { transform: scaleY(1); opacity: 1; }
 }
 
 .audio-play-btn {
@@ -641,7 +665,7 @@ body {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: transform 0.18s ease, background-color 0.18s ease;
 }
 .audio-play-btn:hover {
   background: #f472b6;
@@ -776,6 +800,10 @@ body {
   padding: 8px 14px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.05);
   vertical-align: middle;
+}
+.media-list-table tr {
+  content-visibility: auto;
+  contain-intrinsic-size: 500px 42px;
 }
 .media-list-table tr:hover td {
   background: var(--mb-card-hover-bg);

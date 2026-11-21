@@ -1,4 +1,4 @@
-import React, { useRef, useState, useEffect } from 'react';
+import React, { useRef, useState, useEffect, useCallback, memo } from 'react';
 import {
   Maximize2,
   ExternalLink,
@@ -20,7 +20,7 @@ interface MediaCardProps {
   onOpenLightbox: (item: MediaItem) => void;
 }
 
-export const MediaCard: React.FC<MediaCardProps> = ({
+export const MediaCard: React.FC<MediaCardProps> = memo(({
   item,
   checkerboard,
   fitMode,
@@ -40,21 +40,21 @@ export const MediaCard: React.FC<MediaCardProps> = ({
     }
   }, [item]);
 
-  const handleMouseEnter = () => {
+  const handleMouseEnter = useCallback(() => {
     if (item.type === 'video' && videoRef.current) {
       videoRef.current.currentTime = 0;
       videoRef.current.play().catch(() => {});
     }
-  };
+  }, [item.type]);
 
-  const handleMouseLeave = () => {
+  const handleMouseLeave = useCallback(() => {
     if (item.type === 'video' && videoRef.current) {
       videoRef.current.pause();
       videoRef.current.currentTime = 0;
     }
-  };
+  }, [item.type]);
 
-  const toggleAudio = (e: React.MouseEvent) => {
+  const toggleAudio = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
     if (!audioRef.current) return;
 
@@ -66,39 +66,39 @@ export const MediaCard: React.FC<MediaCardProps> = ({
         setIsPlayingAudio(true);
       }).catch((err) => console.error('Audio play error:', err));
     }
-  };
+  }, [isPlayingAudio]);
 
-  const handleImageLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
+  const handleImageLoad = useCallback((e: React.SyntheticEvent<HTMLImageElement>) => {
     const img = e.currentTarget;
     if (img.naturalWidth && img.naturalHeight) {
       setDimensions({ w: img.naturalWidth, h: img.naturalHeight });
     }
-  };
+  }, []);
 
-  const copyRelativePath = (e: React.MouseEvent) => {
+  const copyRelativePath = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
     vscode.postMessage({
       type: 'copyToClipboard',
       text: item.relativePath,
       message: `Copied path: ${item.relativePath}`,
     });
-  };
+  }, [item.relativePath]);
 
-  const openInEditor = (e: React.MouseEvent) => {
+  const openInEditor = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
     vscode.postMessage({
       type: 'openFile',
       path: item.path,
     });
-  };
+  }, [item.path]);
 
-  const revealInOS = (e: React.MouseEvent) => {
+  const revealInOS = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
     vscode.postMessage({
       type: 'revealInOS',
       path: item.path,
     });
-  };
+  }, [item.path]);
 
   const fontStyleFamily = item.type === 'font' ? `Font_${item.id.replace(/[^a-zA-Z0-9]/g, '_')}` : undefined;
   const extLabel = (item.extension.replace('.', '') || item.type).toUpperCase();
@@ -164,6 +164,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
               src={item.webviewUri}
               alt={item.name}
               loading="lazy"
+              decoding="async"
               className={`card-img ${fitMode === 'contain' ? 'contain' : ''}`}
               onError={() => setImgError(true)}
               onLoad={handleImageLoad}
@@ -200,11 +201,11 @@ export const MediaCard: React.FC<MediaCardProps> = ({
               }}
             />
             <div className="wave-bars">
-              <div className="wave-bar" style={{ animationDelay: '0s' }} />
-              <div className="wave-bar" style={{ animationDelay: '0.2s' }} />
-              <div className="wave-bar" style={{ animationDelay: '0.4s' }} />
-              <div className="wave-bar" style={{ animationDelay: '0.1s' }} />
-              <div className="wave-bar" style={{ animationDelay: '0.3s' }} />
+              <div className={`wave-bar ${isPlayingAudio ? 'animating' : ''}`} style={{ animationDelay: '0s' }} />
+              <div className={`wave-bar ${isPlayingAudio ? 'animating' : ''}`} style={{ animationDelay: '0.2s' }} />
+              <div className={`wave-bar ${isPlayingAudio ? 'animating' : ''}`} style={{ animationDelay: '0.4s' }} />
+              <div className={`wave-bar ${isPlayingAudio ? 'animating' : ''}`} style={{ animationDelay: '0.1s' }} />
+              <div className={`wave-bar ${isPlayingAudio ? 'animating' : ''}`} style={{ animationDelay: '0.3s' }} />
             </div>
             <button
               onClick={toggleAudio}
@@ -250,4 +251,6 @@ export const MediaCard: React.FC<MediaCardProps> = ({
       </div>
     </div>
   );
-};
+});
+
+MediaCard.displayName = 'MediaCard';

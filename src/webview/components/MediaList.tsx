@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { memo } from 'react';
 import {
   ExternalLink,
   Copy,
@@ -19,7 +19,7 @@ interface MediaListProps {
   onOpenLightbox: (item: MediaItem) => void;
 }
 
-export const MediaList: React.FC<MediaListProps> = ({ items, onOpenLightbox }) => {
+export const MediaList: React.FC<MediaListProps> = memo(({ items, onOpenLightbox }) => {
   const getIconForType = (type: string) => {
     switch (type) {
       case 'image': return <FileImage size={15} color="#38bdf8" />;
@@ -69,6 +69,7 @@ export const MediaList: React.FC<MediaListProps> = ({ items, onOpenLightbox }) =
                     alt={item.name}
                     className="list-thumb"
                     loading="lazy"
+                    decoding="async"
                   />
                 ) : (
                   <div
@@ -102,23 +103,23 @@ export const MediaList: React.FC<MediaListProps> = ({ items, onOpenLightbox }) =
               </td>
 
               {/* Size */}
-              <td style={{ opacity: 0.8, fontFamily: 'monospace' }}>
+              <td style={{ color: 'var(--mb-fg)', opacity: 0.75, fontFamily: 'var(--vscode-editor-font-family, monospace)' }}>
                 {item.formattedSize}
               </td>
 
-              {/* Date */}
-              <td style={{ opacity: 0.65, fontSize: 11 }}>
+              {/* Modified Date */}
+              <td style={{ color: 'var(--mb-fg)', opacity: 0.55 }}>
                 {item.formattedDate}
               </td>
 
               {/* Actions */}
-              <td>
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 4 }}>
+              <td style={{ textAlign: 'right' }}>
+                <div style={{ display: 'inline-flex', gap: 4 }} onClick={(e) => e.stopPropagation()}>
                   <button
                     className="btn-icon"
                     onClick={() => copyPath(item.relativePath)}
-                    title="Copy Relative Path"
-                    style={{ width: 26, height: 26 }}
+                    title="Copy relative path"
+                    style={{ width: 26, height: 26, padding: 4 }}
                   >
                     <Copy size={12} />
                   </button>
@@ -127,8 +128,8 @@ export const MediaList: React.FC<MediaListProps> = ({ items, onOpenLightbox }) =
                     onClick={() =>
                       vscode.postMessage({ type: 'openFile', path: item.path })
                     }
-                    title="Open in VS Code"
-                    style={{ width: 26, height: 26 }}
+                    title="Open in editor"
+                    style={{ width: 26, height: 26, padding: 4 }}
                   >
                     <ExternalLink size={12} />
                   </button>
@@ -138,15 +139,15 @@ export const MediaList: React.FC<MediaListProps> = ({ items, onOpenLightbox }) =
                       vscode.postMessage({ type: 'revealInOS', path: item.path })
                     }
                     title="Reveal in OS"
-                    style={{ width: 26, height: 26 }}
+                    style={{ width: 26, height: 26, padding: 4 }}
                   >
                     <FolderOpen size={12} />
                   </button>
                   <button
                     className="btn-icon"
                     onClick={() => onOpenLightbox(item)}
-                    title="Inspect / Preview"
-                    style={{ width: 26, height: 26 }}
+                    title="Open Inspector"
+                    style={{ width: 26, height: 26, padding: 4 }}
                   >
                     <Maximize2 size={12} />
                   </button>
@@ -158,5 +159,6 @@ export const MediaList: React.FC<MediaListProps> = ({ items, onOpenLightbox }) =
       </table>
     </div>
   );
-};
+});
 
+MediaList.displayName = 'MediaList';

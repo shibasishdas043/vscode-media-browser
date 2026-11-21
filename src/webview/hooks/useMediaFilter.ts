@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useDeferredValue } from 'react';
 import { MediaItem, MediaType } from '../../types';
 import { SortOption } from '../components/Toolbar';
 
@@ -7,6 +7,9 @@ export function useMediaFilter(items: MediaItem[]) {
   const [selectedType, setSelectedType] = useState<MediaType | 'all'>('all');
   const [selectedExt, setSelectedExt] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<SortOption>('name-asc');
+
+  // Defer search filter computation so keystrokes remain 100% responsive without jitter
+  const deferredSearch = useDeferredValue(search);
 
   // Compute available extension chips with counts
   const availableExts = useMemo(() => {
@@ -24,9 +27,10 @@ export function useMediaFilter(items: MediaItem[]) {
   const filteredItems = useMemo(() => {
     let result = items;
 
-    // Search query
-    if (search.trim()) {
-      const q = search.toLowerCase();
+    // Search query using deferred value to keep typing silky smooth
+    const trimmed = deferredSearch.trim();
+    if (trimmed) {
+      const q = trimmed.toLowerCase();
       result = result.filter(
         (it) => it.name.toLowerCase().includes(q) || it.relativePath.toLowerCase().includes(q)
       );
@@ -63,7 +67,7 @@ export function useMediaFilter(items: MediaItem[]) {
           return 0;
       }
     });
-  }, [items, search, selectedType, selectedExt, sortBy]);
+  }, [items, deferredSearch, selectedType, selectedExt, sortBy]);
 
   const hasFilterOrSearch = Boolean(search.trim() || selectedType !== 'all' || selectedExt);
 
@@ -88,4 +92,3 @@ export function useMediaFilter(items: MediaItem[]) {
     clearFilters,
   };
 }
-

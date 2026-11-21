@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { memo } from 'react';
 import { MediaItem } from '../../types';
 import { MediaCard } from './MediaCard';
 
@@ -10,7 +10,7 @@ interface MediaGridProps {
   onOpenLightbox: (item: MediaItem) => void;
 }
 
-export const MediaGrid: React.FC<MediaGridProps> = ({
+export const MediaGrid: React.FC<MediaGridProps> = memo(({
   items,
   gridSize,
   checkerboard,
@@ -33,5 +33,6 @@ export const MediaGrid: React.FC<MediaGridProps> = ({
       ))}
     </div>
   );
-};
+});
 
+MediaGrid.displayName = 'MediaGrid';
