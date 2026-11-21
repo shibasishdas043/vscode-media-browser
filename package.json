@@ -75,23 +75,6 @@
           "group": "navigation",
           "when": "!mediaBrowserActive"
         }
-      ],
-      "view/title": [
-        {
-          "command": "mediaBrowser.open",
-          "when": "view == mediaBrowser.foldersView",
-          "group": "navigation@1"
-        },
-        {
-          "command": "mediaBrowser.openFolder",
-          "when": "view == mediaBrowser.foldersView",
-          "group": "navigation@2"
-        },
-        {
-          "command": "mediaBrowser.refresh",
-          "when": "view == mediaBrowser.foldersView",
-          "group": "navigation@3"
-        }
       ]
     },
     "viewsContainers": {
