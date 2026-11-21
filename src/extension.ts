@@ -2,49 +2,11 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { MediaBrowserPanel } from './views/mediaBrowserPanel';
-import { MediaTreeProvider } from './views/mediaTreeProvider';
 
 export function activate(context: vscode.ExtensionContext) {
   console.log('Media Browser extension is now active!');
 
-  // Register Tree View in Activity Bar
-  const treeDataProvider = new MediaTreeProvider();
-  const treeView = vscode.window.createTreeView('mediaBrowser.foldersView', {
-    treeDataProvider,
-  });
-
-  let isHandlingVisibility = false;
-
-  const handleActivityBarClick = () => {
-    if (isHandlingVisibility) return;
-    isHandlingVisibility = true;
-
-    // 1. Immediately request sidebar closure & editor focus on tick 0
-    vscode.commands.executeCommand('workbench.action.closeSidebar');
-    vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
-
-    // 2. Open or reveal Media Browser in the editor area
-    MediaBrowserPanel.createOrShow(context.extensionUri);
-
-    setTimeout(() => {
-      isHandlingVisibility = false;
-    }, 200);
-  };
-
-  // If already open or restored on startup, dismiss sidebar & open tab
-  if (treeView.visible) {
-    handleActivityBarClick();
-  }
-
-  // When the user clicks the Media Browser icon in the Activity Bar,
-  // directly open the Media Browser in a new editor tab and dismiss the sidebar
-  treeView.onDidChangeVisibility((e) => {
-    if (e.visible) {
-      handleActivityBarClick();
-    }
-  });
-
-  // Command: Open workspace media
+  // Command: Open workspace media in new tab
   const openCmd = vscode.commands.registerCommand('mediaBrowser.open', () => {
     MediaBrowserPanel.createOrShow(context.extensionUri);
   });
@@ -88,21 +50,19 @@ export function activate(context: vscode.ExtensionContext) {
 
   // Command: Refresh active media browser
   const refreshCmd = vscode.commands.registerCommand('mediaBrowser.refresh', () => {
-    treeDataProvider.refresh();
     if (MediaBrowserPanel.currentPanel) {
       MediaBrowserPanel.currentPanel.refreshMedia();
     }
   });
 
-  // Status Bar Item for 1-click access
+  // Persistent Status Bar Item for instant 1-click access
   const statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
   statusBarItem.command = 'mediaBrowser.open';
   statusBarItem.text = '$(file-media) Media';
-  statusBarItem.tooltip = 'Open Media Browser';
+  statusBarItem.tooltip = 'Open Media Browser in Tab';
   statusBarItem.show();
 
   context.subscriptions.push(
-    treeView,
     openCmd,
     openFolderCmd,
     openFromContextMenuCmd,
@@ -125,5 +85,4 @@ export * from './services/fileScanner';
 export * from './services/fileOperations';
 export * from './services/fileWatcher';
 export * from './views/mediaBrowserPanel';
-export * from './views/mediaTreeProvider';
 export * from './types';
