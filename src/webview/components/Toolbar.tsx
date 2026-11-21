@@ -4,8 +4,7 @@ import {
   X,
   LayoutGrid,
   List,
-  Eye,
-  Grid
+  Eye
 } from 'lucide-react';
 import { MediaStats, MediaType } from '../../types';
 
@@ -31,12 +30,12 @@ interface ToolbarProps {
   onSortChange: (sort: SortOption) => void;
   viewMode: 'grid' | 'list';
   onViewModeChange: (mode: 'grid' | 'list') => void;
-  gridSize: number;
-  onGridSizeChange: (size: number) => void;
   fitMode: 'cover' | 'contain';
   onToggleFitMode: () => void;
-  checkerboard: boolean;
-  onToggleCheckerboard: () => void;
+  gridSize?: number;
+  onGridSizeChange?: (size: number) => void;
+  checkerboard?: boolean;
+  onToggleCheckerboard?: () => void;
 }
 
 export const Toolbar: React.FC<ToolbarProps> = ({
@@ -132,30 +131,6 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             <option value="date-asc">Sort: Date (Oldest)</option>
             <option value="type">Sort: Media Type</option>
           </select>
-
-          {/* Grid Size Slider */}
-          {viewMode === 'grid' && (
-            <div className="slider-container" title="Adjust thumbnail card size">
-              <Grid size={13} />
-              <input
-                type="range"
-                min={130}
-                max={320}
-                step={10}
-                value={gridSize}
-                onChange={(e) => onGridSizeChange(Number(e.target.value))}
-              />
-            </div>
-          )}
-
-          {/* Checkerboard Background Toggle */}
-          <button
-            className={`btn-icon ${checkerboard ? 'active' : ''}`}
-            onClick={onToggleCheckerboard}
-            title={checkerboard ? 'Transparency grid ON' : 'Transparency grid OFF'}
-          >
-            <Grid size={14} />
-          </button>
 
           {/* Image Fit Mode Toggle */}
           <button
