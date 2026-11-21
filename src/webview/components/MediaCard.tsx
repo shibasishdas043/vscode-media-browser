@@ -101,6 +101,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
   };
 
   const fontStyleFamily = item.type === 'font' ? `Font_${item.id.replace(/[^a-zA-Z0-9]/g, '_')}` : undefined;
+  const extLabel = (item.extension.replace('.', '') || item.type).toUpperCase();
 
   return (
     <div
@@ -109,30 +110,29 @@ export const MediaCard: React.FC<MediaCardProps> = ({
       onDoubleClick={openInEditor}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
-      title={`${item.name} (${item.formattedSize})\nDouble-click to open in editor\nClick to inspect in Lightbox`}
     >
-      {/* Quick Action Overlay (Hover) */}
-      <div className="card-actions-overlay">
+      {/* Quick Action Overlay (Hover - Unified frosted toolbar) */}
+      <div className="card-actions-overlay" onClick={(e) => e.stopPropagation()}>
         <button
           className="card-action-btn"
           onClick={copyRelativePath}
-          title="Copy relative path"
+          title="Copy path"
         >
-          <Copy size={13} />
+          <Copy size={12} />
         </button>
         <button
           className="card-action-btn"
           onClick={openInEditor}
           title="Open in editor"
         >
-          <ExternalLink size={13} />
+          <ExternalLink size={12} />
         </button>
         <button
           className="card-action-btn"
           onClick={revealInOS}
-          title="Reveal in OS"
+          title="Reveal in File Explorer"
         >
-          <FolderOpen size={13} />
+          <FolderOpen size={12} />
         </button>
         <button
           className="card-action-btn"
@@ -140,23 +140,24 @@ export const MediaCard: React.FC<MediaCardProps> = ({
             e.stopPropagation();
             onOpenLightbox(item);
           }}
-          title="Open Inspector"
+          title="Quick preview (Lightbox)"
         >
-          <Maximize2 size={13} />
+          <Maximize2 size={12} />
         </button>
       </div>
 
       {/* Thumbnail Area */}
       <div className={`card-thumbnail-wrapper ${checkerboard ? 'checkerboard-bg' : ''}`}>
+        {/* Micro Format Badge (Top Left) */}
         <span className={`type-badge badge-${item.type}`}>
-          {item.extension.replace('.', '') || item.type}
+          {extLabel}
         </span>
 
         {item.type === 'image' || item.type === 'svg' ? (
           imgError ? (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', opacity: 0.5, gap: 4 }}>
-              <ImageIcon size={32} />
-              <span style={{ fontSize: 10 }}>Failed to load</span>
+            <div className="card-placeholder-error">
+              <ImageIcon size={28} />
+              <span>Failed to load</span>
             </div>
           ) : (
             <img
@@ -179,24 +180,8 @@ export const MediaCard: React.FC<MediaCardProps> = ({
               className="card-video"
               preload="metadata"
             />
-            <div
-              style={{
-                position: 'absolute',
-                top: '50%',
-                left: '50%',
-                transform: 'translate(-50%, -50%)',
-                width: 36,
-                height: 36,
-                borderRadius: '50%',
-                background: 'rgba(0,0,0,0.65)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#fff',
-                pointerEvents: 'none',
-              }}
-            >
-              <Play size={16} fill="currentColor" />
+            <div className="card-video-play-hint">
+              <Play size={15} fill="currentColor" />
             </div>
           </>
         ) : item.type === 'audio' ? (
@@ -223,25 +208,13 @@ export const MediaCard: React.FC<MediaCardProps> = ({
             </div>
             <button
               onClick={toggleAudio}
-              style={{
-                width: 38,
-                height: 38,
-                borderRadius: '50%',
-                background: isPlayingAudio ? '#f472b6' : 'rgba(255,255,255,0.15)',
-                border: 'none',
-                color: isPlayingAudio ? '#000' : '#fff',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer',
-                transition: 'all 0.2s ease',
-              }}
+              className={`audio-play-btn ${isPlayingAudio ? 'playing' : ''}`}
               title={isPlayingAudio ? 'Pause' : 'Play'}
             >
-              {isPlayingAudio ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
+              {isPlayingAudio ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
             </button>
             {audioDuration && (
-              <span style={{ fontSize: 10, opacity: 0.7, color: '#f472b6' }}>{audioDuration}</span>
+              <span className="audio-duration-tag">{audioDuration}</span>
             )}
           </div>
         ) : item.type === 'font' ? (
@@ -250,9 +223,9 @@ export const MediaCard: React.FC<MediaCardProps> = ({
             <div className="font-specimen-sub">The quick brown fox</div>
           </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', opacity: 0.6, gap: 6 }}>
-            <Box size={36} color="var(--mb-accent)" />
-            <span style={{ fontSize: 11 }}>3D Model</span>
+          <div className="card-placeholder-3d">
+            <Box size={32} color="var(--mb-accent)" />
+            <span>3D Asset</span>
           </div>
         )}
       </div>
@@ -263,11 +236,15 @@ export const MediaCard: React.FC<MediaCardProps> = ({
           {item.name}
         </div>
         <div className="card-meta">
-          <span>{item.formattedSize}</span>
+          <span className="card-meta-size">{item.formattedSize}</span>
           {dimensions ? (
-            <span>{dimensions.w}×{dimensions.h}</span>
+            <span className="card-meta-dim" title={`${dimensions.w} × ${dimensions.h} px`}>
+              {dimensions.w}×{dimensions.h}
+            </span>
+          ) : audioDuration ? (
+            <span className="card-meta-dim">{audioDuration}</span>
           ) : (
-            <span>{item.type}</span>
+            <span className="card-meta-dim">{extLabel}</span>
           )}
         </div>
       </div>
