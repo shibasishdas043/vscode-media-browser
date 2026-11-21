@@ -15,10 +15,13 @@ export function activate(context: vscode.ExtensionContext) {
   });
 
   // When the user clicks the Media Browser icon in the Activity Bar,
-  // automatically open the Media Browser in a new editor tab!
+  // directly open the Media Browser in a new editor tab and dismiss the sidebar!
   treeView.onDidChangeVisibility((e) => {
     if (e.visible) {
       MediaBrowserPanel.createOrShow(context.extensionUri);
+      setTimeout(() => {
+        vscode.commands.executeCommand('workbench.action.closeSidebar');
+      }, 25);
     }
   });
 

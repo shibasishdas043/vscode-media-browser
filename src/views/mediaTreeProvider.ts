@@ -1,8 +1,4 @@
-import * as fs from 'fs';
-import * as path from 'path';
 import * as vscode from 'vscode';
-import { IGNORED_DIRS } from '../constants/mediaExtensions';
-import { isSupportedMedia } from '../services/mediaClassifier';
 
 export class MediaFolderTreeItem extends vscode.TreeItem {
   constructor(
@@ -21,7 +17,7 @@ export class MediaFolderTreeItem extends vscode.TreeItem {
         title: label,
       };
       if (commandId === 'mediaBrowser.open') {
-        this.iconPath = new vscode.ThemeIcon('folder-library');
+        this.iconPath = new vscode.ThemeIcon('browser');
       } else if (commandId === 'mediaBrowser.openFolder') {
         this.iconPath = new vscode.ThemeIcon('folder-opened');
       }
@@ -56,102 +52,23 @@ export class MediaTreeProvider implements vscode.TreeDataProvider<MediaFolderTre
 
   async getChildren(element?: MediaFolderTreeItem): Promise<MediaFolderTreeItem[]> {
     if (!element) {
-      const items: MediaFolderTreeItem[] = [];
-
-      items.push(
+      return [
         new MediaFolderTreeItem(
           'Open Media Browser in Tab',
           vscode.TreeItemCollapsibleState.None,
           undefined,
           true,
           'mediaBrowser.open'
-        )
-      );
-
-      items.push(
+        ),
         new MediaFolderTreeItem(
           'Browse Any Folder...',
           vscode.TreeItemCollapsibleState.None,
           undefined,
           true,
           'mediaBrowser.openFolder'
-        )
-      );
-
-      const workspaceFolders = vscode.workspace.workspaceFolders;
-      if (workspaceFolders && workspaceFolders.length > 0) {
-        for (const wf of workspaceFolders) {
-          const rootPath = wf.uri.fsPath;
-          const rootCount = await this.countMediaInFolder(rootPath, false);
-
-          const rootItem = new MediaFolderTreeItem(
-            wf.name,
-            vscode.TreeItemCollapsibleState.Expanded,
-            rootPath,
-            false,
-            undefined,
-            rootCount
-          );
-          items.push(rootItem);
-        }
-      }
-
-      return items;
+        ),
+      ];
     }
-
-    if (element.folderPath) {
-      try {
-        const entries = await fs.promises.readdir(element.folderPath, { withFileTypes: true });
-        const children: MediaFolderTreeItem[] = [];
-
-        for (const entry of entries) {
-          if (entry.isDirectory()) {
-            if (IGNORED_DIRS.has(entry.name) || entry.name.startsWith('.')) {
-              continue;
-            }
-            const subPath = path.join(element.folderPath, entry.name);
-            const mediaCount = await this.countMediaInFolder(subPath, false);
-
-            children.push(
-              new MediaFolderTreeItem(
-                entry.name,
-                vscode.TreeItemCollapsibleState.Collapsed,
-                subPath,
-                false,
-                undefined,
-                mediaCount
-              )
-            );
-          }
-        }
-
-        return children;
-      } catch (e) {
-        console.error('Error reading subfolders in tree', e);
-        return [];
-      }
-    }
-
     return [];
   }
-
-  private async countMediaInFolder(folderPath: string, recursive: boolean): Promise<number> {
-    try {
-      const entries = await fs.promises.readdir(folderPath, { withFileTypes: true });
-      let count = 0;
-      for (const entry of entries) {
-        if (entry.isFile()) {
-          if (isSupportedMedia(entry.name)) {
-            count++;
-          }
-        } else if (recursive && entry.isDirectory() && !IGNORED_DIRS.has(entry.name) && !entry.name.startsWith('.')) {
-          count += await this.countMediaInFolder(path.join(folderPath, entry.name), true);
-        }
-      }
-      return count;
-    } catch {
-      return 0;
-    }
-  }
 }
-
