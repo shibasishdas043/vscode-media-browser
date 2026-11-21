@@ -1,0 +1,96 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import * as vscode from 'vscode';
+
+export async function openFileInEditor(filePath: string): Promise<void> {
+  try {
+    const uri = vscode.Uri.file(filePath);
+    await vscode.commands.executeCommand('vscode.open', uri);
+  } catch (err: any) {
+    vscode.window.showErrorMessage(`Failed to open file: ${err?.message || err}`);
+  }
+}
+
+export async function revealInExplorer(filePath: string): Promise<void> {
+  try {
+    const uri = vscode.Uri.file(filePath);
+    await vscode.commands.executeCommand('revealInExplorer', uri);
+  } catch (err: any) {
+    vscode.window.showErrorMessage(`Failed to reveal file: ${err?.message || err}`);
+  }
+}
+
+export async function revealInOS(filePath: string): Promise<void> {
+  try {
+    const uri = vscode.Uri.file(filePath);
+    await vscode.commands.executeCommand('revealFileInOS', uri);
+  } catch (err: any) {
+    vscode.window.showErrorMessage(`Failed to reveal in OS: ${err?.message || err}`);
+  }
+}
+
+export async function copyTextToClipboard(text: string, statusMessage?: string): Promise<void> {
+  await vscode.env.clipboard.writeText(text);
+  if (statusMessage) {
+    vscode.window.setStatusBarMessage(`$(check) ${statusMessage}`, 2500);
+  }
+}
+
+export async function deleteFileToTrash(filePath: string): Promise<boolean> {
+  const fileName = path.basename(filePath);
+  const confirm = await vscode.window.showWarningMessage(
+    `Are you sure you want to move "${fileName}" to Trash?`,
+    { modal: true },
+    'Move to Trash'
+  );
+
+  if (confirm === 'Move to Trash') {
+    try {
+      await vscode.workspace.fs.delete(vscode.Uri.file(filePath), { useTrash: true });
+      vscode.window.setStatusBarMessage(`$(trash) Moved ${fileName} to Trash`, 2500);
+      return true;
+    } catch (err: any) {
+      vscode.window.showErrorMessage(`Could not delete file: ${err?.message || err}`);
+      return false;
+    }
+  }
+  return false;
+}
+
+export async function renameFile(filePath: string, newName: string): Promise<boolean> {
+  try {
+    const oldUri = vscode.Uri.file(filePath);
+    const dir = path.dirname(filePath);
+    const newUri = vscode.Uri.file(path.join(dir, newName));
+    await vscode.workspace.fs.rename(oldUri, newUri, { overwrite: false });
+    vscode.window.setStatusBarMessage(`$(check) Renamed to ${newName}`, 2500);
+    return true;
+  } catch (err: any) {
+    vscode.window.showErrorMessage(`Failed to rename file: ${err?.message || err}`);
+    return false;
+  }
+}
+
+export async function readSvgContent(filePath: string): Promise<string> {
+  try {
+    return await fs.promises.readFile(filePath, 'utf8');
+  } catch (err: any) {
+    vscode.window.showErrorMessage(`Failed to read SVG file: ${err?.message || err}`);
+    return '';
+  }
+}
+
+export async function selectFolderDialog(defaultFolder: string): Promise<string | undefined> {
+  const uris = await vscode.window.showOpenDialog({
+    canSelectFiles: false,
+    canSelectFolders: true,
+    canSelectMany: false,
+    openLabel: 'Browse Media',
+    defaultUri: vscode.Uri.file(defaultFolder),
+  });
+
+  if (uris && uris.length > 0) {
+    return uris[0].fsPath;
+  }
+  return undefined;
+}

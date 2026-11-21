@@ -1,8 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { MediaBrowserPanel } from './mediaBrowserPanel';
-import { MediaTreeProvider } from './mediaTreeProvider';
+import { MediaBrowserPanel } from './views/mediaBrowserPanel';
+import { MediaTreeProvider } from './views/mediaTreeProvider';
 
 export function activate(context: vscode.ExtensionContext) {
   console.log('Media Browser extension is now active!');
@@ -42,7 +42,6 @@ export function activate(context: vscode.ExtensionContext) {
           if (stat.isDirectory()) {
             targetPath = uri.fsPath;
           } else {
-            // It's a file, open its parent folder
             targetPath = path.dirname(uri.fsPath);
           }
         } catch {
@@ -84,6 +83,13 @@ export function deactivate() {
   }
 }
 
-export * from './mediaUtils';
+// Re-export all decoupled modules for external extensions, test suites, and scalability
+export * from './constants/mediaExtensions';
+export * from './utils/formatters';
+export * from './services/mediaClassifier';
+export * from './services/fileScanner';
+export * from './services/fileOperations';
+export * from './services/fileWatcher';
+export * from './views/mediaBrowserPanel';
+export * from './views/mediaTreeProvider';
 export * from './types';
-

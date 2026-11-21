@@ -6,14 +6,12 @@ import {
   FolderOpen,
   Play,
   Pause,
-  Music,
-  Code,
-  Type,
   Box,
   Image as ImageIcon
 } from 'lucide-react';
 import { MediaItem } from '../../types';
 import { vscode } from '../vscode';
+import { registerDynamicFontFace } from '../utils/typography';
 
 interface MediaCardProps {
   item: MediaItem;
@@ -36,26 +34,12 @@ export const MediaCard: React.FC<MediaCardProps> = ({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  // For font files, register @font-face dynamically in the document head
   useEffect(() => {
     if (item.type === 'font') {
-      const fontName = `Font_${item.id.replace(/[^a-zA-Z0-9]/g, '_')}`;
-      const styleId = `style_${fontName}`;
-      if (!document.getElementById(styleId)) {
-        const style = document.createElement('style');
-        style.id = styleId;
-        style.innerHTML = `
-          @font-face {
-            font-family: '${fontName}';
-            src: url('${item.webviewUri}');
-          }
-        `;
-        document.head.appendChild(style);
-      }
+      registerDynamicFontFace(item.id, item.webviewUri);
     }
   }, [item]);
 
-  // Video hover preview
   const handleMouseEnter = () => {
     if (item.type === 'video' && videoRef.current) {
       videoRef.current.currentTime = 0;
@@ -125,7 +109,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
       onDoubleClick={openInEditor}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
-      title={`${item.name} (${item.formattedSize})\nDouble-click to open in VS Code editor\nClick to inspect in Lightbox`}
+      title={`${item.name} (${item.formattedSize})\nDouble-click to open in editor\nClick to inspect in Lightbox`}
     >
       {/* Quick Action Overlay (Hover) */}
       <div className="card-actions-overlay">
@@ -139,14 +123,14 @@ export const MediaCard: React.FC<MediaCardProps> = ({
         <button
           className="card-action-btn"
           onClick={openInEditor}
-          title="Open in VS Code editor"
+          title="Open in editor"
         >
           <ExternalLink size={13} />
         </button>
         <button
           className="card-action-btn"
           onClick={revealInOS}
-          title="Reveal in File Explorer / OS"
+          title="Reveal in OS"
         >
           <FolderOpen size={13} />
         </button>
@@ -164,12 +148,10 @@ export const MediaCard: React.FC<MediaCardProps> = ({
 
       {/* Thumbnail Area */}
       <div className={`card-thumbnail-wrapper ${checkerboard ? 'checkerboard-bg' : ''}`}>
-        {/* Type Badge */}
         <span className={`type-badge badge-${item.type}`}>
           {item.extension.replace('.', '') || item.type}
         </span>
 
-        {/* Media Content */}
         {item.type === 'image' || item.type === 'svg' ? (
           imgError ? (
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', opacity: 0.5, gap: 4 }}>
@@ -292,4 +274,3 @@ export const MediaCard: React.FC<MediaCardProps> = ({
     </div>
   );
 };
-
