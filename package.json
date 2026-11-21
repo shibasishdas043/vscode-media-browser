@@ -2,7 +2,7 @@
   "name": "media-browser",
   "displayName": "Media Browser",
   "description": "A fast, beautiful, and scalable media browser for images, videos, audio, SVGs, and fonts inside VS Code.",
-  "version": "0.1.9",
+  "version": "0.2.0",
   "icon": "resources/icon.png",
   "publisher": "media-tools",
   "repository": {

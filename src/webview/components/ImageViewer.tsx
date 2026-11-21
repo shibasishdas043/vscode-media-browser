@@ -4,7 +4,6 @@ import {
   ZoomOut,
   RotateCw,
   FlipHorizontal,
-  Maximize,
   Minimize,
   Grid
 } from 'lucide-react';
@@ -87,50 +86,34 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({ item, onDimensionsLoad
       onMouseLeave={handleMouseUp}
     >
       {/* Floating Image Control Bar */}
-      <div
-        style={{
-          position: 'absolute',
-          top: 16,
-          left: '50%',
-          transform: 'translateX(-50%)',
-          display: 'flex',
-          alignItems: 'center',
-          gap: 6,
-          background: 'rgba(15, 15, 24, 0.85)',
-          backdropFilter: 'blur(10px)',
-          padding: '6px 12px',
-          borderRadius: 'var(--mb-radius-xl)',
-          border: '1px solid rgba(255, 255, 255, 0.15)',
-          zIndex: 30,
-        }}
-      >
-        <button className="btn-icon" onClick={handleZoomOut} title="Zoom Out (Scroll Down)">
-          <ZoomOut size={14} />
+      <div className="viewer-floating-toolbar">
+        <button className="viewer-tool-btn" onClick={handleZoomOut} title="Zoom Out (-)">
+          <ZoomOut size={13} />
         </button>
-        <span style={{ fontSize: 11, minWidth: 42, textAlign: 'center', opacity: 0.9 }}>
+        <span className="viewer-zoom-label">
           {Math.round(zoom * 100)}%
         </span>
-        <button className="btn-icon" onClick={handleZoomIn} title="Zoom In (Scroll Up)">
-          <ZoomIn size={14} />
+        <button className="viewer-tool-btn" onClick={handleZoomIn} title="Zoom In (+)">
+          <ZoomIn size={13} />
         </button>
-        <button className="btn-icon" onClick={handleResetZoom} title="Reset Zoom & Orientation">
-          <Minimize size={14} />
+        <button className="viewer-tool-btn" onClick={handleResetZoom} title="Reset Zoom & Orientation">
+          <Minimize size={13} />
         </button>
 
-        <div style={{ width: 1, height: 16, background: 'rgba(255,255,255,0.2)', margin: '0 4px' }} />
+        <div className="viewer-toolbar-divider" />
 
-        <button className="btn-icon" onClick={handleRotate} title="Rotate 90° Clockwise">
-          <RotateCw size={14} />
+        <button className="viewer-tool-btn" onClick={handleRotate} title="Rotate 90°">
+          <RotateCw size={13} />
         </button>
-        <button className="btn-icon" onClick={handleFlip} title="Flip Horizontally">
-          <FlipHorizontal size={14} />
+        <button className="viewer-tool-btn" onClick={handleFlip} title="Flip Horizontally">
+          <FlipHorizontal size={13} />
         </button>
         <button
-          className={`btn-icon ${checkerboard ? 'active' : ''}`}
+          className={`viewer-tool-btn ${checkerboard ? 'active' : ''}`}
           onClick={() => setCheckerboard(!checkerboard)}
-          title="Toggle Transparency Checkerboard"
+          title="Toggle Checkerboard Transparency"
         >
-          <Grid size={14} />
+          <Grid size={13} />
         </button>
       </div>
 
@@ -179,4 +162,3 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({ item, onDimensionsLoad
     </div>
   );
 };
-
