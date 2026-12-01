@@ -6,21 +6,41 @@ import {
   Play,
   Pause,
   Box,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Video,
+  Music,
+  Type
 } from 'lucide-react';
-import { MediaItem } from '../../types';
+import { MediaItem, ViewLayoutMode } from '../../types';
 import { vscode } from '../vscode';
 import { registerDynamicFontFace } from '../utils/typography';
+import { useThumbnail } from '../hooks/useThumbnail';
 
 interface MediaCardProps {
   item: MediaItem;
+  viewLayout?: ViewLayoutMode;
+  orderIndex?: number;
+  isPriority?: boolean;
   checkerboard: boolean;
   fitMode: 'cover' | 'contain';
   onOpenLightbox: (item: MediaItem) => void;
 }
 
+function getCompactTypeIcon(type: string, size = 14) {
+  switch (type) {
+    case 'video': return <Video size={size} color="#94a3b8" />;
+    case 'audio': return <Music size={size} color="#94a3b8" />;
+    case 'font': return <Type size={size} color="#94a3b8" />;
+    case '3d': return <Box size={size} color="var(--mb-accent)" />;
+    default: return <ImageIcon size={size} color="#94a3b8" />;
+  }
+}
+
 export const MediaCard: React.FC<MediaCardProps> = memo(({
   item,
+  viewLayout = 'medium',
+  orderIndex = 0,
+  isPriority = true,
   checkerboard,
   fitMode,
   onOpenLightbox,
@@ -28,30 +48,89 @@ export const MediaCard: React.FC<MediaCardProps> = memo(({
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [audioDuration, setAudioDuration] = useState<string | null>(null);
   const [imgError, setImgError] = useState(false);
-  const [dimensions, setDimensions] = useState<{ w: number; h: number } | null>(null);
+  const [isImgLoaded, setIsImgLoaded] = useState(false);
+  const [dimensions, setDimensions] = useState<{ w: number; h: number } | null>(
+    item.width && item.height ? { w: item.width, h: item.height } : null
+  );
 
+  const imgRef = useRef<HTMLImageElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const hoverTimeoutRef = useRef<number | null>(null);
+
+  const { thumbSrc, thumbWidth, thumbHeight, handleThumbError } = useThumbnail(
+    item,
+    orderIndex,
+    isPriority
+  );
+  const displaySrc = item.type === 'svg' ? item.webviewUri : thumbSrc;
+
+  useEffect(() => {
+    setImgError(false);
+    setIsImgLoaded(false);
+    setDimensions(
+      item.width && item.height ? { w: item.width, h: item.height } : null
+    );
+  }, [item.id, item.width, item.height]);
+
+  useEffect(() => {
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth > 0) {
+      setIsImgLoaded(true);
+    }
+  }, [displaySrc]);
+
+  useEffect(() => {
+    if (thumbWidth && thumbHeight) {
+      setDimensions((prev) => {
+        if (prev && prev.w === thumbWidth && prev.h === thumbHeight) return prev;
+        return { w: thumbWidth, h: thumbHeight };
+      });
+    }
+  }, [thumbWidth, thumbHeight]);
 
   useEffect(() => {
     if (item.type === 'font') {
       registerDynamicFontFace(item.id, item.webviewUri);
     }
-  }, [item]);
+  }, [item.id, item.webviewUri, item.type]);
 
   const handleMouseEnter = useCallback(() => {
     if (item.type === 'video' && videoRef.current) {
-      videoRef.current.currentTime = 0;
-      videoRef.current.play().catch(() => {});
+      if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
+      hoverTimeoutRef.current = window.setTimeout(() => {
+        if (videoRef.current) {
+          videoRef.current.currentTime = 0;
+          videoRef.current.play().catch(() => {});
+        }
+      }, 150);
     }
   }, [item.type]);
 
   const handleMouseLeave = useCallback(() => {
+    if (hoverTimeoutRef.current) {
+      clearTimeout(hoverTimeoutRef.current);
+      hoverTimeoutRef.current = null;
+    }
     if (item.type === 'video' && videoRef.current) {
       videoRef.current.pause();
       videoRef.current.currentTime = 0;
     }
   }, [item.type]);
+
+  useEffect(() => {
+    return () => {
+      if (hoverTimeoutRef.current) {
+        clearTimeout(hoverTimeoutRef.current);
+      }
+      if (videoRef.current) {
+        videoRef.current.pause();
+      }
+      if (audioRef.current) {
+        audioRef.current.pause();
+      }
+    };
+  }, []);
 
   const toggleAudio = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
@@ -67,21 +146,38 @@ export const MediaCard: React.FC<MediaCardProps> = memo(({
     }
   }, [isPlayingAudio]);
 
-  const handleImageLoad = useCallback((e: React.SyntheticEvent<HTMLImageElement>) => {
-    const img = e.currentTarget;
-    if (img.naturalWidth && img.naturalHeight) {
-      setDimensions({ w: img.naturalWidth, h: img.naturalHeight });
-    }
-  }, []);
+  const handleImageLoad = useCallback(
+    (e: React.SyntheticEvent<HTMLImageElement>) => {
+      setIsImgLoaded(true);
+      if (!thumbWidth || !thumbHeight) {
+        const img = e.currentTarget;
+        if (img.naturalWidth && img.naturalHeight) {
+          setDimensions((prev) => {
+            if (prev && prev.w === img.naturalWidth && prev.h === img.naturalHeight) {
+              return prev;
+            }
+            return { w: img.naturalWidth, h: img.naturalHeight };
+          });
+        }
+      }
+    },
+    [thumbWidth, thumbHeight]
+  );
 
-  const copyRelativePath = useCallback((e: React.MouseEvent) => {
+  const onImgError = useCallback(() => {
+    if (!handleThumbError()) {
+      setImgError(true);
+    }
+  }, [handleThumbError]);
+
+  const copyFullPath = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
     vscode.postMessage({
       type: 'copyToClipboard',
-      text: item.relativePath,
-      message: `Copied path: ${item.relativePath}`,
+      text: item.path,
+      message: `Copied full path: ${item.path}`,
     });
-  }, [item.relativePath]);
+  }, [item.path]);
 
   const openInEditor = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
@@ -102,60 +198,222 @@ export const MediaCard: React.FC<MediaCardProps> = memo(({
   const fontStyleFamily = item.type === 'font' ? `Font_${item.id.replace(/[^a-zA-Z0-9]/g, '_')}` : undefined;
   const extLabel = (item.extension.replace('.', '') || item.type).toUpperCase();
 
+  // Compact horizontal list item (Windows Explorer "List" layout)
+  if (viewLayout === 'list') {
+    return (
+      <div
+        className="media-card media-card-compact-list"
+        onClick={() => onOpenLightbox(item)}
+        onDoubleClick={openInEditor}
+        title={`${item.name} (${item.formattedSize})`}
+      >
+        <div className={`compact-list-thumb ${checkerboard ? 'checkerboard-bg' : ''}`}>
+          {item.type === 'image' || item.type === 'svg' ? (
+            displaySrc && !imgError ? (
+              <img
+                ref={imgRef}
+                src={displaySrc}
+                alt={item.name}
+                decoding="async"
+                className={`compact-list-img ${isImgLoaded ? 'loaded' : ''}`}
+                onError={onImgError}
+                onLoad={handleImageLoad}
+              />
+            ) : (
+              <ImageIcon size={13} style={{ opacity: 0.25 }} />
+            )
+          ) : (
+            getCompactTypeIcon(item.type, 13)
+          )}
+        </div>
+        <span className="compact-list-name">{item.name}</span>
+        <span className="compact-list-size">{item.formattedSize}</span>
+      </div>
+    );
+  }
+
+  // Horizontal tile card (Windows Explorer "Tiles" layout)
+  if (viewLayout === 'tiles') {
+    return (
+      <div
+        className="media-card media-card-tile"
+        onClick={() => onOpenLightbox(item)}
+        onDoubleClick={openInEditor}
+        onMouseEnter={handleMouseEnter}
+        onMouseLeave={handleMouseLeave}
+      >
+        <div className={`tile-thumb-box ${checkerboard ? 'checkerboard-bg' : ''}`}>
+          {item.type === 'image' || item.type === 'svg' ? (
+            displaySrc && !imgError ? (
+              <img
+                ref={imgRef}
+                src={displaySrc}
+                alt={item.name}
+                decoding="async"
+                className={`card-img ${fitMode === 'contain' ? 'contain' : ''} ${isImgLoaded ? 'loaded' : ''}`}
+                onError={onImgError}
+                onLoad={handleImageLoad}
+              />
+            ) : (
+              <ImageIcon size={18} style={{ opacity: 0.2 }} />
+            )
+          ) : item.type === 'font' ? (
+            <span style={{ fontFamily: fontStyleFamily, fontSize: 20, fontWeight: 600 }}>Aa</span>
+          ) : (
+            getCompactTypeIcon(item.type, 20)
+          )}
+        </div>
+
+        <div className="tile-info">
+          <div className="tile-title" title={item.name}>{item.name}</div>
+          <div className="tile-sub">
+            {extLabel}
+            {dimensions ? ` · ${dimensions.w}×${dimensions.h}` : ''}
+          </div>
+          <div className="tile-meta">{item.formattedSize}</div>
+        </div>
+
+        <div className="card-actions-overlay tile-actions" onClick={(e) => e.stopPropagation()}>
+          <button className="card-action-btn" onClick={copyFullPath} title={`Copy full path (${item.path})`}>
+            <Copy size={12} />
+          </button>
+          <button className="card-action-btn" onClick={openInEditor} title="Open in editor">
+            <ExternalLink size={12} />
+          </button>
+          <button className="card-action-btn" onClick={revealInOS} title="Reveal in File Explorer">
+            <FolderOpen size={12} />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Full-width content row (Windows Explorer "Content" layout)
+  if (viewLayout === 'content') {
+    return (
+      <div
+        className="media-card media-card-content"
+        onClick={() => onOpenLightbox(item)}
+        onDoubleClick={openInEditor}
+        onMouseEnter={handleMouseEnter}
+        onMouseLeave={handleMouseLeave}
+      >
+        <div className={`content-thumb-box ${checkerboard ? 'checkerboard-bg' : ''}`}>
+          {item.type === 'image' || item.type === 'svg' ? (
+            displaySrc && !imgError ? (
+              <img
+                ref={imgRef}
+                src={displaySrc}
+                alt={item.name}
+                decoding="async"
+                className={`card-img ${fitMode === 'contain' ? 'contain' : ''} ${isImgLoaded ? 'loaded' : ''}`}
+                onError={onImgError}
+                onLoad={handleImageLoad}
+              />
+            ) : (
+              <ImageIcon size={20} style={{ opacity: 0.2 }} />
+            )
+          ) : item.type === 'font' ? (
+            <span style={{ fontFamily: fontStyleFamily, fontSize: 22, fontWeight: 600 }}>Aa</span>
+          ) : (
+            getCompactTypeIcon(item.type, 22)
+          )}
+        </div>
+
+        <div className="content-main-info">
+          <div className="content-title" title={item.name}>{item.name}</div>
+          <div className="content-path" title={item.relativePath}>{item.relativePath}</div>
+        </div>
+
+        <div className="content-meta-col">
+          <span className="content-meta-primary">
+            {extLabel}
+            {dimensions ? ` · ${dimensions.w}×${dimensions.h} px` : ''}
+          </span>
+          <span className="content-meta-secondary">Modified: {item.formattedDate}</span>
+        </div>
+
+        <div className="content-size-col">{item.formattedSize}</div>
+
+        <div className="content-actions" onClick={(e) => e.stopPropagation()}>
+          <button className="btn-icon" onClick={copyFullPath} title={`Copy full path (${item.path})`} style={{ width: 26, height: 26, padding: 4 }}>
+            <Copy size={12} />
+          </button>
+          <button className="btn-icon" onClick={openInEditor} title="Open in editor" style={{ width: 26, height: 26, padding: 4 }}>
+            <ExternalLink size={12} />
+          </button>
+          <button className="btn-icon" onClick={revealInOS} title="Reveal in File Explorer" style={{ width: 26, height: 26, padding: 4 }}>
+            <FolderOpen size={12} />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Standard Icon Grid cards (Extra large, Large, Medium, Small)
+  const isSmallCard = viewLayout === 'small';
+
   return (
     <div
-      className="media-card"
+      className={`media-card ${isSmallCard ? 'media-card-small' : ''}`}
       onClick={() => onOpenLightbox(item)}
       onDoubleClick={openInEditor}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
     >
-      {/* Quick Action Overlay (Hover - Unified frosted toolbar) */}
-      <div className="card-actions-overlay" onClick={(e) => e.stopPropagation()}>
-        <button
-          className="card-action-btn"
-          onClick={copyRelativePath}
-          title="Copy path"
-        >
-          <Copy size={12} />
-        </button>
-        <button
-          className="card-action-btn"
-          onClick={openInEditor}
-          title="Open in editor"
-        >
-          <ExternalLink size={12} />
-        </button>
-        <button
-          className="card-action-btn"
-          onClick={revealInOS}
-          title="Reveal in File Explorer"
-        >
-          <FolderOpen size={12} />
-        </button>
-      </div>
+      {/* Quick Action Overlay (Hover - Unified floating toolbar) */}
+      {!isSmallCard && (
+        <div className="card-actions-overlay" onClick={(e) => e.stopPropagation()}>
+          <button
+            className="card-action-btn"
+            onClick={copyFullPath}
+            title={`Copy full path (${item.path})`}
+          >
+            <Copy size={12} />
+          </button>
+          <button
+            className="card-action-btn"
+            onClick={openInEditor}
+            title="Open in editor"
+          >
+            <ExternalLink size={12} />
+          </button>
+          <button
+            className="card-action-btn"
+            onClick={revealInOS}
+            title="Reveal in File Explorer"
+          >
+            <FolderOpen size={12} />
+          </button>
+        </div>
+      )}
 
       {/* Thumbnail Area */}
       <div className={`card-thumbnail-wrapper ${checkerboard ? 'checkerboard-bg' : ''}`}>
-        {/* Micro Format Badge (Top Left) */}
-        <span className={`type-badge badge-${item.type}`}>
-          {extLabel}
-        </span>
+        {!isSmallCard && (
+          <span className={`type-badge badge-${item.type}`}>
+            {extLabel}
+          </span>
+        )}
 
         {item.type === 'image' || item.type === 'svg' ? (
           imgError ? (
             <div className="card-placeholder-error">
-              <ImageIcon size={28} />
+              <ImageIcon size={isSmallCard ? 20 : 28} />
               <span>Failed to load</span>
+            </div>
+          ) : !displaySrc ? (
+            <div className="card-thumb-placeholder">
+              <ImageIcon size={isSmallCard ? 16 : 20} style={{ opacity: 0.15 }} />
             </div>
           ) : (
             <img
-              src={item.webviewUri}
+              ref={imgRef}
+              src={displaySrc}
               alt={item.name}
-              loading="lazy"
               decoding="async"
-              className={`card-img ${fitMode === 'contain' ? 'contain' : ''}`}
-              onError={() => setImgError(true)}
+              className={`card-img ${fitMode === 'contain' ? 'contain' : ''} ${isImgLoaded ? 'loaded' : ''}`}
+              onError={onImgError}
               onLoad={handleImageLoad}
             />
           )
@@ -168,7 +426,7 @@ export const MediaCard: React.FC<MediaCardProps> = memo(({
               playsInline
               loop
               className="card-video"
-              preload="metadata"
+              preload="none"
             />
             <div className="card-video-play-hint">
               <Play size={15} fill="currentColor" />
@@ -179,6 +437,7 @@ export const MediaCard: React.FC<MediaCardProps> = memo(({
             <audio
               ref={audioRef}
               src={item.webviewUri}
+              preload="none"
               onEnded={() => setIsPlayingAudio(false)}
               onLoadedMetadata={(e) => {
                 const dur = e.currentTarget.duration;
@@ -210,33 +469,35 @@ export const MediaCard: React.FC<MediaCardProps> = memo(({
         ) : item.type === 'font' ? (
           <div className="font-card-visual" style={{ fontFamily: fontStyleFamily }}>
             <div className="font-specimen-big">Aa</div>
-            <div className="font-specimen-sub">The quick brown fox</div>
+            {!isSmallCard && <div className="font-specimen-sub">The quick brown fox</div>}
           </div>
         ) : (
           <div className="card-placeholder-3d">
-            <Box size={32} color="var(--mb-accent)" />
-            <span>3D Asset</span>
+            <Box size={isSmallCard ? 22 : 32} color="var(--mb-accent)" />
+            {!isSmallCard && <span>3D Asset</span>}
           </div>
         )}
       </div>
 
       {/* Footer Info */}
-      <div className="card-details">
+      <div className={`card-details ${isSmallCard ? 'card-details-small' : ''}`}>
         <div className="card-title" title={item.name}>
           {item.name}
         </div>
-        <div className="card-meta">
-          <span className="card-meta-size">{item.formattedSize}</span>
-          {dimensions ? (
-            <span className="card-meta-dim" title={`${dimensions.w} × ${dimensions.h} px`}>
-              {dimensions.w}×{dimensions.h}
-            </span>
-          ) : audioDuration ? (
-            <span className="card-meta-dim">{audioDuration}</span>
-          ) : (
-            <span className="card-meta-dim">{extLabel}</span>
-          )}
-        </div>
+        {!isSmallCard && (
+          <div className="card-meta">
+            <span className="card-meta-size">{item.formattedSize}</span>
+            {dimensions ? (
+              <span className="card-meta-dim" title={`${dimensions.w} × ${dimensions.h} px`}>
+                {dimensions.w}×{dimensions.h}
+              </span>
+            ) : audioDuration ? (
+              <span className="card-meta-dim">{audioDuration}</span>
+            ) : (
+              <span className="card-meta-dim">{extLabel}</span>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

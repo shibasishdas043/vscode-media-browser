@@ -1,5 +1,7 @@
-import React from 'react';
+import React, { memo } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
   Folder,
   FolderOpen,
   FolderTree,
@@ -20,9 +22,15 @@ interface HeaderProps {
   onRefresh: () => void;
   onToggleDrawer: () => void;
   drawerOpen: boolean;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  backFolderName: string;
+  forwardFolderName: string;
+  onGoBack: () => void;
+  onGoForward: () => void;
 }
 
-export const Header: React.FC<HeaderProps> = ({
+export const Header: React.FC<HeaderProps> = memo(({
   folder,
   folderName,
   totalCount,
@@ -32,6 +40,12 @@ export const Header: React.FC<HeaderProps> = ({
   onRefresh,
   onToggleDrawer,
   drawerOpen,
+  canGoBack,
+  canGoForward,
+  backFolderName,
+  forwardFolderName,
+  onGoBack,
+  onGoForward,
 }) => {
   // Split path for breadcrumbs
   const normalized = folder.replace(/\\/g, '/');
@@ -54,6 +68,7 @@ export const Header: React.FC<HeaderProps> = ({
       type: 'scanFolder',
       folderPath: targetPath,
       recursive,
+      navigationMode: 'root',
     });
   };
 
@@ -68,6 +83,27 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <FolderTree size={16} />
           </button>
+
+          <div className="history-nav-group" role="group" aria-label="Folder navigation history">
+            <button
+              className="btn-icon history-nav-btn"
+              onClick={onGoBack}
+              disabled={!canGoBack}
+              title={canGoBack && backFolderName ? `Back to ${backFolderName} (Alt+Left)` : 'Back (Alt+Left)'}
+              aria-label={canGoBack && backFolderName ? `Back to ${backFolderName}` : 'Back'}
+            >
+              <ArrowLeft size={15} />
+            </button>
+            <button
+              className="btn-icon history-nav-btn"
+              onClick={onGoForward}
+              disabled={!canGoForward}
+              title={canGoForward && forwardFolderName ? `Forward to ${forwardFolderName} (Alt+Right)` : 'Forward (Alt+Right)'}
+              aria-label={canGoForward && forwardFolderName ? `Forward to ${forwardFolderName}` : 'Forward'}
+            >
+              <ArrowRight size={15} />
+            </button>
+          </div>
 
           <div className="folder-icon-badge">
             <FolderOpen size={18} />
@@ -101,9 +137,9 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={onToggleRecursive}
             title={recursive ? 'Recursion enabled (searching subfolders)' : 'Only current folder'}
             style={{
-              borderColor: recursive ? 'var(--mb-accent)' : undefined,
-              color: recursive ? 'var(--mb-accent)' : undefined,
-              background: recursive ? 'rgba(137, 180, 250, 0.12)' : undefined,
+              borderColor: recursive ? 'rgba(255, 255, 255, 0.25)' : undefined,
+              color: recursive ? '#ffffff' : undefined,
+              background: recursive ? 'rgba(255, 255, 255, 0.1)' : undefined,
             }}
           >
             <Layers size={14} />
@@ -130,5 +166,7 @@ export const Header: React.FC<HeaderProps> = ({
       </div>
     </header>
   );
-};
+});
+
+Header.displayName = 'Header';
 

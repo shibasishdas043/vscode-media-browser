@@ -37,11 +37,10 @@ export const FontViewer: React.FC<FontViewerProps> = ({ item }) => {
         style={{
           width: '100%',
           maxWidth: 780,
-          background: 'rgba(15, 15, 24, 0.85)',
-          backdropFilter: 'blur(10px)',
+          background: '#131622',
           padding: '12px 18px',
-          borderRadius: 'var(--mb-radius-lg)',
-          border: '1px solid rgba(251, 191, 36, 0.25)',
+          borderRadius: 6,
+          border: '1px solid rgba(255, 255, 255, 0.1)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -49,8 +48,8 @@ export const FontViewer: React.FC<FontViewerProps> = ({ item }) => {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Type size={16} color="#fbbf24" />
-          <span style={{ fontWeight: 600, fontSize: 13, color: '#fbbf24' }}>
+          <Type size={16} color="#cbd5e1" />
+          <span style={{ fontWeight: 600, fontSize: 13, color: '#f1f5f9' }}>
             {item.name}
           </span>
         </div>

@@ -1,3 +1,4 @@
+import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import {
@@ -12,8 +13,12 @@ import {
 } from '../services/fileOperations';
 import { scanFolder, getDirectSubfolders } from '../services/fileScanner';
 import { FolderWatcher } from '../services/fileWatcher';
+import { getMimeType } from '../services/mediaClassifier';
+import { ThumbnailCacheService } from '../services/thumbnailCache';
 import { getWebviewHtml } from './webviewHtml';
 import { ExtensionToWebviewMessage, WebviewToExtensionMessage } from '../types';
+
+const MAX_FALLBACK_READ_BYTES = 50 * 1024 * 1024; // 50 MB guard
 
 export class MediaBrowserPanel {
   public static currentPanel: MediaBrowserPanel | undefined;
@@ -21,12 +26,20 @@ export class MediaBrowserPanel {
 
   private readonly _panel: vscode.WebviewPanel;
   private readonly _extensionUri: vscode.Uri;
+  private readonly _thumbnailCache: ThumbnailCacheService | undefined;
   private _disposables: vscode.Disposable[] = [];
   private _currentFolder: string;
   private _recursive: boolean = false;
   private _watcher: FolderWatcher;
+  private _scanGeneration = 0;
+  private _activeScanSignal: { aborted: boolean } | undefined;
+  private _disposed = false;
 
-  public static createOrShow(extensionUri: vscode.Uri, initialFolder?: string) {
+  public static createOrShow(
+    extensionUri: vscode.Uri,
+    initialFolder?: string,
+    thumbnailCache?: ThumbnailCacheService
+  ) {
     const column = vscode.window.activeTextEditor
       ? vscode.window.activeTextEditor.viewColumn
       : undefined;
@@ -41,6 +54,12 @@ export class MediaBrowserPanel {
       return;
     }
 
+    const localRoots = MediaBrowserPanel.buildLocalResourceRoots(
+      extensionUri,
+      targetFolder,
+      thumbnailCache
+    );
+
     const panel = vscode.window.createWebviewPanel(
       MediaBrowserPanel.viewType,
       'Media Browser',
@@ -48,16 +67,33 @@ export class MediaBrowserPanel {
       {
         enableScripts: true,
         retainContextWhenHidden: true,
-        localResourceRoots: [
-          extensionUri,
-          ...(vscode.workspace.workspaceFolders || []).map((wf) => wf.uri),
-          vscode.Uri.file(targetFolder),
-          vscode.Uri.file(path.parse(targetFolder).root),
-        ],
+        localResourceRoots: localRoots,
       }
     );
 
-    MediaBrowserPanel.currentPanel = new MediaBrowserPanel(panel, extensionUri, targetFolder);
+    MediaBrowserPanel.currentPanel = new MediaBrowserPanel(
+      panel,
+      extensionUri,
+      targetFolder,
+      thumbnailCache
+    );
+  }
+
+  private static buildLocalResourceRoots(
+    extensionUri: vscode.Uri,
+    folderPath: string,
+    thumbnailCache?: ThumbnailCacheService
+  ): vscode.Uri[] {
+    const folderUri = vscode.Uri.file(folderPath);
+    const parsed = path.parse(folderPath);
+    const driveRoot = parsed.root ? vscode.Uri.file(parsed.root) : folderUri;
+    const workspaceRoots = (vscode.workspace.workspaceFolders || []).map((wf) => wf.uri);
+
+    const roots = [extensionUri, ...workspaceRoots, folderUri, driveRoot];
+    if (thumbnailCache) {
+      roots.push(thumbnailCache.cacheUri);
+    }
+    return roots;
   }
 
   private static getDefaultFolder(): string {
@@ -70,11 +106,13 @@ export class MediaBrowserPanel {
   private constructor(
     panel: vscode.WebviewPanel,
     extensionUri: vscode.Uri,
-    initialFolder: string
+    initialFolder: string,
+    thumbnailCache?: ThumbnailCacheService
   ) {
     this._panel = panel;
     this._extensionUri = extensionUri;
     this._currentFolder = initialFolder;
+    this._thumbnailCache = thumbnailCache;
 
     const config = vscode.workspace.getConfiguration('mediaBrowser');
     this._recursive = config.get<boolean>('includeSubfoldersByDefault', false);
@@ -85,12 +123,27 @@ export class MediaBrowserPanel {
     // Set webview HTML content
     this._panel.webview.html = getWebviewHtml(this._panel.webview, this._extensionUri);
 
-    // Setup folder file watcher
-    this._watcher = new FolderWatcher(() => this.refreshMedia());
+    // Setup filtered folder file watcher
+    const ignoredPrefixes = thumbnailCache ? [thumbnailCache.cacheDir] : [];
+    this._watcher = new FolderWatcher(() => this.refreshMedia(), 600, ignoredPrefixes);
     this._watcher.watch(this._currentFolder);
 
     // Listen for panel disposal
     this._panel.onDidDispose(() => this.dispose(), null, this._disposables);
+
+    // Notify webview of visibility changes so it can trim off-tab memory
+    this._panel.onDidChangeViewState(
+      (e) => {
+        if (!this._disposed) {
+          this._panel.webview.postMessage({
+            type: 'visibilityChanged',
+            visible: e.webviewPanel.visible,
+          } satisfies ExtensionToWebviewMessage);
+        }
+      },
+      null,
+      this._disposables
+    );
 
     // Handle incoming messages
     this._panel.webview.onDidReceiveMessage(
@@ -105,20 +158,84 @@ export class MediaBrowserPanel {
     this._panel.title = `Media: ${folderName}`;
   }
 
+  private _updateWebviewRoots(folderPath: string) {
+    try {
+      const currentRoots = this._panel.webview.options.localResourceRoots || [];
+      const normalizedFolder = path.normalize(folderPath).toLowerCase();
+
+      const alreadyCovered = currentRoots.some((rootUri) => {
+        const rootFs = path.normalize(rootUri.fsPath).toLowerCase();
+        const rootWithSep = rootFs.endsWith(path.sep) ? rootFs : rootFs + path.sep;
+        return normalizedFolder === rootFs || normalizedFolder.startsWith(rootWithSep);
+      });
+
+      if (alreadyCovered) {
+        return;
+      }
+
+      const folderUri = vscode.Uri.file(folderPath);
+      const parsed = path.parse(folderPath);
+      const driveRoot = parsed.root ? vscode.Uri.file(parsed.root) : folderUri;
+
+      this._panel.webview.options = {
+        enableScripts: true,
+        localResourceRoots: [...currentRoots, folderUri, driveRoot],
+      };
+    } catch (err) {
+      console.error('Failed to update webview localResourceRoots:', err);
+    }
+  }
+
   public setFolder(folderPath: string) {
     this._currentFolder = folderPath;
     this._updateTitle();
     this._watcher.watch(folderPath);
-    this.refreshMedia();
+    this._updateWebviewRoots(folderPath);
+
+    vscode.window.setStatusBarMessage(`$(folder) Media Browser: ${path.basename(folderPath)}`, 2500);
+    void this.refreshMedia(true);
   }
 
-  public async refreshMedia() {
+  public notifyCacheCleared() {
+    if (!this._disposed) {
+      this._panel.webview.postMessage({ type: 'cacheCleared' } satisfies ExtensionToWebviewMessage);
+    }
+  }
+
+  public async refreshMedia(isExplicitRoot = false) {
+    if (this._disposed) return;
+
+    if (this._activeScanSignal) {
+      this._activeScanSignal.aborted = true;
+    }
+
+    const scanId = ++this._scanGeneration;
+    const signal = { aborted: false };
+    this._activeScanSignal = signal;
+
     try {
       const { items, subfolders, stats } = await scanFolder(
         this._currentFolder,
         this._recursive,
-        this._panel.webview
+        this._panel.webview,
+        {
+          thumbnailCache: this._thumbnailCache,
+          signal,
+          onProgress: (count) => {
+            if (!signal.aborted && !this._disposed && scanId === this._scanGeneration) {
+              this._panel.webview.postMessage({
+                type: 'scanProgress',
+                scanId,
+                count,
+              } satisfies ExtensionToWebviewMessage);
+            }
+          },
+        }
       );
+
+      if (signal.aborted || this._disposed || scanId !== this._scanGeneration) {
+        return;
+      }
 
       const workspaceFolders = (vscode.workspace.workspaceFolders || []).map((wf) => ({
         name: wf.name,
@@ -127,45 +244,55 @@ export class MediaBrowserPanel {
 
       const msg: ExtensionToWebviewMessage = {
         type: 'scanResult',
+        scanId,
         folder: this._currentFolder,
         folderName: path.basename(this._currentFolder) || this._currentFolder,
         items,
         subfolders,
         stats,
         workspaceFolders,
+        isExplicitRoot,
       };
 
       this._panel.webview.postMessage(msg);
     } catch (err: any) {
-      this._panel.webview.postMessage({
-        type: 'error',
-        message: `Failed to scan directory: ${err?.message || String(err)}`,
-      });
+      if (!signal.aborted && !this._disposed && scanId === this._scanGeneration) {
+        this._panel.webview.postMessage({
+          type: 'error',
+          message: `Failed to scan directory: ${err?.message || String(err)}`,
+        });
+      }
     }
   }
 
   private async _handleMessage(message: WebviewToExtensionMessage) {
     switch (message.type) {
       case 'ready': {
-        await this.refreshMedia();
+        await this.refreshMedia(true);
         break;
       }
       case 'scanFolder': {
-        if (message.folderPath && message.folderPath !== this._currentFolder) {
+        const folderChanged = Boolean(message.folderPath && message.folderPath !== this._currentFolder);
+        if (folderChanged && message.folderPath) {
           this._currentFolder = message.folderPath;
           this._updateTitle();
           this._watcher.watch(this._currentFolder);
+          this._updateWebviewRoots(this._currentFolder);
         }
         if (typeof message.recursive === 'boolean') {
           this._recursive = message.recursive;
         }
-        await this.refreshMedia();
+        await this.refreshMedia(message.navigationMode === 'root');
         break;
       }
       case 'selectFolder': {
-        const selected = await selectFolderDialog(this._currentFolder);
-        if (selected) {
-          this.setFolder(selected);
+        try {
+          const selected = await selectFolderDialog(this._currentFolder);
+          if (selected) {
+            this.setFolder(selected);
+          }
+        } catch (err: any) {
+          vscode.window.showErrorMessage(`Failed to select folder: ${err?.message || err}`);
         }
         break;
       }
@@ -217,10 +344,61 @@ export class MediaBrowserPanel {
         });
         break;
       }
+      case 'storeThumbnail': {
+        if (this._thumbnailCache && message.webpBase64) {
+          const buffer = Buffer.from(message.webpBase64, 'base64');
+          await this._thumbnailCache.put(
+            message.path,
+            message.size,
+            message.mtime,
+            message.width,
+            message.height,
+            buffer
+          );
+        }
+        break;
+      }
+      case 'invalidateThumbnail': {
+        this._thumbnailCache?.invalidate(message.path, message.size, message.mtime);
+        break;
+      }
+      case 'readImageFallback': {
+        try {
+          const stat = await fs.promises.stat(message.path);
+          if (stat.size > MAX_FALLBACK_READ_BYTES) {
+            this._panel.webview.postMessage({
+              type: 'imageFallbackData',
+              requestId: message.requestId,
+              mimeType: getMimeType(message.path),
+              error: 'File exceeds fallback size cap',
+            } satisfies ExtensionToWebviewMessage);
+            break;
+          }
+          const buf = await fs.promises.readFile(message.path);
+          this._panel.webview.postMessage({
+            type: 'imageFallbackData',
+            requestId: message.requestId,
+            mimeType: getMimeType(message.path),
+            base64: buf.toString('base64'),
+          } satisfies ExtensionToWebviewMessage);
+        } catch (err: any) {
+          this._panel.webview.postMessage({
+            type: 'imageFallbackData',
+            requestId: message.requestId,
+            mimeType: getMimeType(message.path),
+            error: err?.message || String(err),
+          } satisfies ExtensionToWebviewMessage);
+        }
+        break;
+      }
     }
   }
 
   public dispose() {
+    this._disposed = true;
+    if (this._activeScanSignal) {
+      this._activeScanSignal.aborted = true;
+    }
     MediaBrowserPanel.currentPanel = undefined;
     this._watcher.dispose();
     this._panel.dispose();
@@ -231,4 +409,3 @@ export class MediaBrowserPanel {
     }
   }
 }
-

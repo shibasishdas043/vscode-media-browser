@@ -86,18 +86,39 @@ export async function readSvgContent(filePath: string): Promise<string> {
   }
 }
 
-export async function selectFolderDialog(defaultFolder: string): Promise<string | undefined> {
-  const uris = await vscode.window.showOpenDialog({
-    canSelectFiles: false,
-    canSelectFolders: true,
-    canSelectMany: false,
-    openLabel: 'Browse Media',
-    defaultUri: vscode.Uri.file(defaultFolder),
-  });
+export async function selectFolderDialog(defaultFolder?: string): Promise<string | undefined> {
+  try {
+    let defaultUri: vscode.Uri | undefined;
+    if (defaultFolder && typeof defaultFolder === 'string' && defaultFolder.trim().length > 0) {
+      try {
+        if (fs.existsSync(defaultFolder)) {
+          defaultUri = vscode.Uri.file(defaultFolder);
+        }
+      } catch {
+        defaultUri = undefined;
+      }
+    }
 
-  if (uris && uris.length > 0) {
-    return uris[0].fsPath;
+    if (!defaultUri && vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders.length > 0) {
+      defaultUri = vscode.workspace.workspaceFolders[0].uri;
+    }
+
+    const uris = await vscode.window.showOpenDialog({
+      canSelectFiles: false,
+      canSelectFolders: true,
+      canSelectMany: false,
+      openLabel: 'Select Folder',
+      title: 'Select Folder to Browse Media',
+      defaultUri,
+    });
+
+    if (uris && uris.length > 0) {
+      return uris[0].fsPath;
+    }
+    return undefined;
+  } catch (err: any) {
+    vscode.window.showErrorMessage(`Failed to open folder picker: ${err?.message || err}`);
+    return undefined;
   }
-  return undefined;
 }
 

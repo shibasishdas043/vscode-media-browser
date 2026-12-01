@@ -1,5 +1,4 @@
 const esbuild = require('esbuild');
-const path = require('path');
 
 const isWatch = process.argv.includes('--watch');
 const isProduction = process.argv.includes('--production');
@@ -33,16 +32,31 @@ async function main() {
     logLevel: 'info',
   });
 
+  const workerCtx = await esbuild.context({
+    entryPoints: ['src/webview/workers/thumbnailWorker.ts'],
+    bundle: true,
+    outfile: 'dist/thumbnailWorker.js',
+    format: 'iife',
+    platform: 'browser',
+    target: 'es2020',
+    sourcemap: !isProduction,
+    minify: isProduction,
+    logLevel: 'info',
+  });
+
   if (isWatch) {
     console.log('[Media Browser] Watching for changes...');
     await extensionCtx.watch();
     await webviewCtx.watch();
+    await workerCtx.watch();
   } else {
-    console.log('[Media Browser] Building extension and webview...');
+    console.log('[Media Browser] Building extension, webview, and worker...');
     await extensionCtx.rebuild();
     await webviewCtx.rebuild();
+    await workerCtx.rebuild();
     await extensionCtx.dispose();
     await webviewCtx.dispose();
+    await workerCtx.dispose();
     console.log('[Media Browser] Build completed successfully.');
   }
 }
@@ -51,4 +65,3 @@ main().catch((err) => {
   console.error(err);
   process.exit(1);
 });
-

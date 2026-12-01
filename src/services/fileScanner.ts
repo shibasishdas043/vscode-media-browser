@@ -4,21 +4,151 @@ import * as vscode from 'vscode';
 import { IGNORED_DIRS } from '../constants/mediaExtensions';
 import { formatDate, formatFileSize } from '../utils/formatters';
 import { getMediaType, getMimeType, getNormalizedExtension } from './mediaClassifier';
+import { ThumbnailCacheService } from './thumbnailCache';
 import { MediaItem, MediaStats, MediaType, SubfolderInfo } from '../types';
+
+const STAT_CONCURRENCY = 48;
+
+export interface ScanFolderOptions {
+  thumbnailCache?: ThumbnailCacheService;
+  signal?: { aborted: boolean };
+  onProgress?: (count: number) => void;
+}
+
+interface FileCandidate {
+  fullPath: string;
+  name: string;
+  dirPath: string;
+  mediaType: MediaType;
+  topLevelSubfolder?: string;
+}
+
+export function calculateStorageRelativePath(
+  fullPath: string,
+  rootFolder: string,
+  storageFolderName: string = 'storage',
+  workspaceFolders?: readonly { uri: { fsPath: string } }[]
+): string {
+  // Normalize Windows backslashes to forward slashes
+  const normalizedPath = fullPath.replace(/\\/g, '/');
+  const pathParts = normalizedPath.split('/').filter(Boolean);
+
+  if (pathParts.length === 0) {
+    return path.basename(fullPath);
+  }
+
+  // Directory segments exclude the file name itself
+  const dirParts = pathParts.slice(0, -1);
+  const targetFolder = (storageFolderName || 'storage').trim().toLowerCase();
+
+  // Find if any directory segment matches the storage folder name
+  let storageIndex = dirParts
+    .map((part) => part.toLowerCase())
+    .lastIndexOf(targetFolder);
+
+  if (storageIndex === -1 && targetFolder !== 'storage') {
+    storageIndex = dirParts
+      .map((part) => part.toLowerCase())
+      .lastIndexOf('storage');
+  }
+
+  if (storageIndex !== -1) {
+    // Preserve "storage" in the path (e.g. "storage/images/photo.png")
+    const relativeParts = pathParts.slice(storageIndex);
+    // Standardize the storage folder segment casing if it was 'storage'
+    if (relativeParts[0].toLowerCase() === 'storage') {
+      relativeParts[0] = 'storage';
+    }
+    return relativeParts.join('/');
+  }
+
+  // Fallback 1: Resolve relative to VS Code workspace root if available
+  try {
+    const folders = workspaceFolders ?? vscode.workspace.workspaceFolders;
+    if (folders && folders.length > 0) {
+      const normalizedLower = normalizedPath.toLowerCase();
+      for (const wf of folders) {
+        const wfNormalized = wf.uri.fsPath.replace(/\\/g, '/');
+        if (normalizedLower.startsWith(wfNormalized.toLowerCase() + '/')) {
+          const rel = normalizedPath.slice(wfNormalized.length + 1);
+          if (rel) {
+            return rel;
+          }
+        }
+      }
+    }
+  } catch {
+    // Ignore if vscode is not available
+  }
+
+  // Fallback 2: Resolve relative to rootFolder
+  const rel = path.relative(rootFolder, fullPath).replace(/\\/g, '/');
+  return rel || path.basename(fullPath);
+}
+
+async function runWithConcurrency<T>(
+  items: T[],
+  limit: number,
+  signal: { aborted: boolean } | undefined,
+  worker: (item: T) => Promise<void>
+): Promise<void> {
+  if (items.length === 0) return;
+
+  let index = 0;
+  const workerCount = Math.min(limit, items.length);
+
+  const runners = Array.from({ length: workerCount }, async () => {
+    while (index < items.length) {
+      if (signal?.aborted) return;
+      const current = items[index++];
+      await worker(current);
+    }
+  });
+
+  await Promise.all(runners);
+}
 
 export async function scanFolder(
   rootFolder: string,
   recursive: boolean,
-  webview: vscode.Webview
+  webview: vscode.Webview,
+  options?: ScanFolderOptions
 ): Promise<{
   items: MediaItem[];
   subfolders: SubfolderInfo[];
   stats: MediaStats;
 }> {
-  const items: MediaItem[] = [];
+  const signal = options?.signal;
+  const thumbnailCache = options?.thumbnailCache;
   const subfolderMap = new Map<string, number>();
+  const candidates: FileCandidate[] = [];
 
-  async function walk(currentDir: string, depth = 0): Promise<void> {
+  let storageFolderName = 'storage';
+  try {
+    const config = vscode.workspace.getConfiguration('mediaBrowser');
+    storageFolderName = config.get<string>('storageFolderName', 'storage') || 'storage';
+  } catch {
+    storageFolderName = 'storage';
+  }
+
+  let workspaceFolders: readonly { uri: { fsPath: string } }[] = [];
+  try {
+    workspaceFolders = vscode.workspace.workspaceFolders || [];
+  } catch {
+    workspaceFolders = [];
+  }
+
+  if (thumbnailCache) {
+    await thumbnailCache.ensureInitialized();
+  }
+
+  async function walk(
+    currentDir: string,
+    depth = 0,
+    topLevelSubfolder?: string
+  ): Promise<void> {
+    if (signal?.aborted) return;
+
     let entries: fs.Dirent[];
     try {
       entries = await fs.promises.readdir(currentDir, { withFileTypes: true });
@@ -27,7 +157,11 @@ export async function scanFolder(
       return;
     }
 
+    const subdirsToWalk: Array<{ dirPath: string; topSub: string }> = [];
+
     for (const entry of entries) {
+      if (signal?.aborted) return;
+
       const fullPath = path.join(currentDir, entry.name);
 
       if (entry.isDirectory()) {
@@ -35,59 +169,104 @@ export async function scanFolder(
           continue;
         }
 
+        const rootSub = depth === 0 ? fullPath : topLevelSubfolder;
         if (depth === 0) {
           subfolderMap.set(fullPath, 0);
         }
 
-        if (recursive) {
-          await walk(fullPath, depth + 1);
+        if (recursive && rootSub) {
+          subdirsToWalk.push({ dirPath: fullPath, topSub: rootSub });
         }
       } else if (entry.isFile()) {
         const mediaType = getMediaType(entry.name);
         if (!mediaType) continue;
 
-        try {
-          const stat = await fs.promises.stat(fullPath);
-          const ext = getNormalizedExtension(entry.name);
-          const relativePath = path.relative(rootFolder, fullPath);
-          const fileUri = vscode.Uri.file(fullPath);
-          const webviewUri = webview.asWebviewUri(fileUri).toString();
-
-          const item: MediaItem = {
-            id: `${entry.name}-${stat.size}-${stat.mtimeMs}`,
-            name: entry.name,
-            path: fullPath,
-            relativePath: relativePath || entry.name,
-            folderPath: currentDir,
-            extension: ext,
-            type: mediaType,
-            mimeType: getMimeType(entry.name),
-            size: stat.size,
-            formattedSize: formatFileSize(stat.size),
-            mtime: stat.mtimeMs,
-            formattedDate: formatDate(stat.mtimeMs),
-            webviewUri,
-          };
-
-          items.push(item);
-
-          // Update root subfolder media count
-          if (depth > 0) {
-            for (const rootSub of subfolderMap.keys()) {
-              if (fullPath.startsWith(rootSub)) {
-                subfolderMap.set(rootSub, (subfolderMap.get(rootSub) || 0) + 1);
-                break;
-              }
-            }
-          }
-        } catch (e) {
-          console.error(`Error getting stats for ${fullPath}`, e);
-        }
+        candidates.push({
+          fullPath,
+          name: entry.name,
+          dirPath: currentDir,
+          mediaType,
+          topLevelSubfolder,
+        });
       }
+    }
+
+    if (subdirsToWalk.length > 0 && !signal?.aborted) {
+      await runWithConcurrency(subdirsToWalk, 8, signal, async (sub) => {
+        await walk(sub.dirPath, depth + 1, sub.topSub);
+      });
     }
   }
 
   await walk(rootFolder, 0);
+
+  const items: MediaItem[] = [];
+  let processed = 0;
+
+  await runWithConcurrency(candidates, STAT_CONCURRENCY, signal, async (cand) => {
+    try {
+      const stat = await fs.promises.stat(cand.fullPath);
+      if (signal?.aborted) return;
+
+      const ext = getNormalizedExtension(cand.name);
+      const relativePath = calculateStorageRelativePath(
+        cand.fullPath,
+        rootFolder,
+        storageFolderName,
+        workspaceFolders
+      );
+      const fileUri = vscode.Uri.file(cand.fullPath);
+      const webviewUri = webview.asWebviewUri(fileUri).toString();
+
+      let thumbWebviewUri: string | undefined;
+      let width: number | undefined;
+      let height: number | undefined;
+
+      if (thumbnailCache && cand.mediaType === 'image') {
+        const cached = thumbnailCache.getCached(cand.fullPath, stat.size, stat.mtimeMs);
+        if (cached) {
+          thumbWebviewUri = webview.asWebviewUri(vscode.Uri.file(cached.thumbPath)).toString();
+          width = cached.width;
+          height = cached.height;
+        }
+      }
+
+      const item: MediaItem = {
+        id: `${cand.fullPath}-${stat.size}-${stat.mtimeMs}`,
+        name: cand.name,
+        path: cand.fullPath,
+        relativePath: relativePath || cand.name,
+        folderPath: cand.dirPath,
+        extension: ext,
+        type: cand.mediaType,
+        mimeType: getMimeType(cand.name),
+        size: stat.size,
+        formattedSize: formatFileSize(stat.size),
+        mtime: stat.mtimeMs,
+        formattedDate: formatDate(stat.mtimeMs),
+        webviewUri,
+        thumbWebviewUri,
+        width,
+        height,
+      };
+
+      items.push(item);
+
+      if (cand.topLevelSubfolder) {
+        subfolderMap.set(
+          cand.topLevelSubfolder,
+          (subfolderMap.get(cand.topLevelSubfolder) || 0) + 1
+        );
+      }
+
+      processed++;
+      if (options?.onProgress && processed % 250 === 0) {
+        options.onProgress(processed);
+      }
+    } catch (e) {
+      console.error(`Error getting stats for ${cand.fullPath}`, e);
+    }
+  });
 
   // Calculate statistics
   const countsByType: Record<MediaType, number> = {
@@ -141,4 +320,3 @@ export async function getDirectSubfolders(parentPath: string): Promise<Subfolder
     return [];
   }
 }
-

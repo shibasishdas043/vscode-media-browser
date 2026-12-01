@@ -8,6 +8,9 @@ export function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri
   const cssUri = webview.asWebviewUri(
     vscode.Uri.joinPath(extensionUri, 'dist', 'webview.css')
   );
+  const workerUri = webview.asWebviewUri(
+    vscode.Uri.joinPath(extensionUri, 'dist', 'thumbnailWorker.js')
+  );
 
   const nonce = generateNonce();
 
@@ -18,12 +21,13 @@ export function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} https: http: data: blob: vscode-file: vscode-resource:; media-src ${webview.cspSource} https: http: data: blob: vscode-file: vscode-resource:; font-src ${webview.cspSource} https: http: data: vscode-file:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}' ${webview.cspSource};">
+  <meta name="color-scheme" content="dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} https: http: data: blob: vscode-file: vscode-resource:; media-src ${webview.cspSource} https: http: data: blob: vscode-file: vscode-resource:; font-src ${webview.cspSource} https: http: data: vscode-file:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}' ${webview.cspSource}; worker-src blob: ${webview.cspSource}; connect-src ${webview.cspSource} https: http: blob: data:;">
   <title>Media Browser</title>
   <link rel="stylesheet" href="${cssUri}?v=${version}" />
 </head>
 <body>
-  <div id="root"></div>
+  <div id="root" data-worker-uri="${workerUri}?v=${version}"></div>
   <script nonce="${nonce}" src="${scriptUri}?v=${version}"></script>
 </body>
 </html>`;

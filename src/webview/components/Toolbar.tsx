@@ -1,12 +1,11 @@
-import React from 'react';
+import React, { memo } from 'react';
 import {
   Search,
   X,
-  LayoutGrid,
-  List,
   Eye
 } from 'lucide-react';
-import { MediaStats, MediaType } from '../../types';
+import { MediaStats, MediaType, ViewLayoutMode } from '../../types';
+import { ViewMenu } from './ViewMenu';
 
 export type SortOption =
   | 'name-asc'
@@ -28,17 +27,15 @@ interface ToolbarProps {
   stats: MediaStats;
   sortBy: SortOption;
   onSortChange: (sort: SortOption) => void;
-  viewMode: 'grid' | 'list';
-  onViewModeChange: (mode: 'grid' | 'list') => void;
+  viewLayout: ViewLayoutMode;
+  onViewLayoutChange: (mode: ViewLayoutMode) => void;
   fitMode: 'cover' | 'contain';
   onToggleFitMode: () => void;
-  gridSize?: number;
-  onGridSizeChange?: (size: number) => void;
   checkerboard?: boolean;
   onToggleCheckerboard?: () => void;
 }
 
-export const Toolbar: React.FC<ToolbarProps> = ({
+export const Toolbar: React.FC<ToolbarProps> = memo(({
   search,
   onSearchChange,
   selectedType,
@@ -49,119 +46,120 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   stats,
   sortBy,
   onSortChange,
-  viewMode,
-  onViewModeChange,
-  gridSize,
-  onGridSizeChange,
+  viewLayout,
+  onViewLayoutChange,
   fitMode,
   onToggleFitMode,
-  checkerboard,
-  onToggleCheckerboard,
 }) => {
+  const filterValue = selectedExt
+    ? `ext:${selectedExt}`
+    : selectedType !== 'all'
+    ? `type:${selectedType}`
+    : 'all';
+
+  const handleFilterChange = (val: string) => {
+    if (val === 'all') {
+      onSelectType('all');
+      onSelectExt(null);
+    } else if (val.startsWith('type:')) {
+      onSelectType(val.replace('type:', '') as MediaType);
+      onSelectExt(null);
+    } else if (val.startsWith('ext:')) {
+      onSelectExt(val.replace('ext:', ''));
+      onSelectType('all');
+    }
+  };
+
+  const typeList = [
+    { id: 'image' as MediaType, label: 'Images', count: stats.countsByType.image || 0 },
+    { id: 'video' as MediaType, label: 'Videos', count: stats.countsByType.video || 0 },
+    { id: 'audio' as MediaType, label: 'Audio', count: stats.countsByType.audio || 0 },
+    { id: 'svg' as MediaType, label: 'SVGs', count: stats.countsByType.svg || 0 },
+    { id: 'font' as MediaType, label: 'Fonts', count: stats.countsByType.font || 0 },
+    { id: '3d' as MediaType, label: '3D Models', count: stats.countsByType['3d'] || 0 },
+  ].filter((t) => t.count > 0);
+
   return (
     <div className="toolbar-container" style={{ padding: '0 20px', marginTop: 12 }}>
       {/* Primary Toolbar Row */}
       <div className="toolbar-primary">
         {/* Search Box */}
         <div className="search-box">
-          <Search size={15} className="search-icon" />
+          <Search size={13} className="search-icon" />
           <input
             type="text"
             className="search-input"
-            placeholder="Search media by filename..."
+            placeholder="Search..."
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
           />
           {search && (
             <button className="search-clear" onClick={() => onSearchChange('')}>
-              <X size={14} />
+              <X size={13} />
             </button>
           )}
         </div>
 
         <div className="toolbar-controls">
-          {/* Dedicated Media Type Filter Dropdown */}
+          {/* Unified Filter Dropdown */}
           <select
-            className="sort-select"
-            value={selectedType}
-            onChange={(e) => {
-              onSelectType(e.target.value as MediaType | 'all');
-              onSelectExt(null);
-            }}
-            title="Filter by media type"
+            className={`sort-select ${filterValue !== 'all' ? 'is-filtered' : ''}`}
+            value={filterValue}
+            onChange={(e) => handleFilterChange(e.target.value)}
+            title="Filter media files"
           >
-            <option value="all">Type: All Media ({stats.totalCount})</option>
-            <option value="image">Type: Images ({stats.countsByType.image || 0})</option>
-            <option value="video">Type: Videos ({stats.countsByType.video || 0})</option>
-            <option value="audio">Type: Audio ({stats.countsByType.audio || 0})</option>
-            <option value="svg">Type: SVGs ({stats.countsByType.svg || 0})</option>
-            <option value="font">Type: Fonts ({stats.countsByType.font || 0})</option>
-            <option value="3d">Type: 3D Models ({stats.countsByType['3d'] || 0})</option>
+            <option value="all">All Media{stats.totalCount > 0 ? ` (${stats.totalCount})` : ''}</option>
+            {typeList.length > 1 && (
+              <optgroup label="Categories">
+                {typeList.map((t) => (
+                  <option key={t.id} value={`type:${t.id}`}>
+                    {t.label} ({t.count})
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {availableExts.length > 1 && (
+              <optgroup label="Extensions">
+                {availableExts.map(({ ext, count }) => (
+                  <option key={ext} value={`ext:${ext}`}>
+                    {ext} ({count})
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
-
-          {/* Extension Filter Dropdown (visible when files have multiple extensions) */}
-          {availableExts.length > 1 && (
-            <select
-              className="sort-select"
-              value={selectedExt || 'all'}
-              onChange={(e) => onSelectExt(e.target.value === 'all' ? null : e.target.value)}
-              title="Filter by specific file extension"
-            >
-              <option value="all">Ext: All Extensions</option>
-              {availableExts.map(({ ext, count }) => (
-                <option key={ext} value={ext}>
-                  {ext} ({count})
-                </option>
-              ))}
-            </select>
-          )}
 
           {/* Sort Dropdown */}
           <select
-            className="sort-select"
+            className={`sort-select ${sortBy !== 'name-asc' ? 'is-filtered' : ''}`}
             value={sortBy}
             onChange={(e) => onSortChange(e.target.value as SortOption)}
             title="Sort media files"
           >
-            <option value="name-asc">Sort: Name (A to Z)</option>
-            <option value="name-desc">Sort: Name (Z to A)</option>
-            <option value="size-desc">Sort: Size (Largest)</option>
-            <option value="size-asc">Sort: Size (Smallest)</option>
-            <option value="date-desc">Sort: Date (Newest)</option>
-            <option value="date-asc">Sort: Date (Oldest)</option>
-            <option value="type">Sort: Media Type</option>
+            <option value="name-asc">Name (A–Z)</option>
+            <option value="name-desc">Name (Z–A)</option>
+            <option value="size-desc">Size (Largest)</option>
+            <option value="size-asc">Size (Smallest)</option>
+            <option value="date-desc">Newest</option>
+            <option value="date-asc">Oldest</option>
+            <option value="type">Type</option>
           </select>
 
           {/* Image Fit Mode Toggle */}
           <button
-            className={`btn-icon ${fitMode === 'contain' ? 'active' : ''}`}
+            className={`toolbar-icon-btn ${fitMode === 'contain' ? 'active' : ''}`}
             onClick={onToggleFitMode}
             title={fitMode === 'contain' ? 'Fit Mode: Contain (Letterboxed)' : 'Fit Mode: Cover (Cropped)'}
           >
-            <Eye size={14} />
+            <Eye size={13} />
           </button>
 
-          {/* Layout Toggle: Grid / List */}
-          <div style={{ display: 'flex', gap: 2, background: 'var(--mb-card-bg)', borderRadius: 'var(--mb-radius-md)', padding: 2 }}>
-            <button
-              className={`btn-icon ${viewMode === 'grid' ? 'active' : ''}`}
-              onClick={() => onViewModeChange('grid')}
-              title="Grid View"
-              style={{ width: 28, height: 28 }}
-            >
-              <LayoutGrid size={14} />
-            </button>
-            <button
-              className={`btn-icon ${viewMode === 'list' ? 'active' : ''}`}
-              onClick={() => onViewModeChange('list')}
-              title="List View"
-              style={{ width: 28, height: 28 }}
-            >
-              <List size={14} />
-            </button>
-          </div>
+          {/* Explorer-style View Size & Layout Dropdown */}
+          <ViewMenu viewLayout={viewLayout} onChange={onViewLayoutChange} />
         </div>
       </div>
     </div>
   );
-};
+});
+
+Toolbar.displayName = 'Toolbar';

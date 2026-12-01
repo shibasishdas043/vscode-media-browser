@@ -2,12 +2,12 @@
   "name": "media-browser",
   "displayName": "Media Browser",
   "description": "A fast, beautiful, and scalable media browser for images, videos, audio, SVGs, and fonts inside VS Code.",
-  "version": "0.2.0",
+  "version": "0.2.15",
   "icon": "resources/icon.png",
   "publisher": "media-tools",
   "repository": {
     "type": "git",
-    "url": "https://github.com/media-tools/media-browser"
+    "url": "https://github.com/shibasishdas043/vscode-media-browser"
   },
   "engines": {
     "vscode": "^1.75.0"
@@ -59,6 +59,12 @@
         "title": "Refresh Media",
         "category": "Media Browser",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "mediaBrowser.clearCache",
+        "title": "Clear Thumbnail Cache",
+        "category": "Media Browser",
+        "icon": "$(trash)"
       }
     ],
     "menus": {
@@ -91,6 +97,11 @@
           "type": "boolean",
           "default": false,
           "description": "Whether to include subfolders recursively by default."
+        },
+        "mediaBrowser.storageFolderName": {
+          "type": "string",
+          "default": "storage",
+          "description": "Folder name treated as the storage root when calculating and copying relative paths (default: storage)."
         }
       }
     }
@@ -99,7 +110,8 @@
     "build": "node esbuild.js --production",
     "compile": "node esbuild.js",
     "watch": "node esbuild.js --watch",
-    "test": "node tests/test-suite.js"
+    "test": "node tests/test-suite.js",
+    "package": "node scripts/package-vsix.js"
   },
   "dependencies": {
     "lucide-react": "^1.77.0",

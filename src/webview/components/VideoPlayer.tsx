@@ -107,8 +107,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ item, onDimensionsLoad
         style={{
           maxWidth: '85vw',
           maxHeight: '70vh',
-          borderRadius: 8,
-          boxShadow: '0 10px 40px rgba(0,0,0,0.6)',
+          borderRadius: 6,
+          border: '1px solid rgba(255, 255, 255, 0.08)',
           cursor: 'pointer',
         }}
         onClick={togglePlay}
@@ -127,16 +127,14 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ item, onDimensionsLoad
         style={{
           width: '90%',
           maxWidth: 680,
-          background: 'rgba(15, 15, 24, 0.88)',
-          backdropFilter: 'blur(12px)',
-          borderRadius: 'var(--mb-radius-lg)',
-          border: '1px solid rgba(255, 255, 255, 0.15)',
+          background: '#131622',
+          borderRadius: 6,
+          border: '1px solid rgba(255, 255, 255, 0.1)',
           padding: '10px 16px',
           display: 'flex',
           flexDirection: 'column',
           gap: 8,
           marginTop: 16,
-          boxShadow: '0 8px 30px rgba(0,0,0,0.5)',
         }}
       >
         {/* Scrubber */}

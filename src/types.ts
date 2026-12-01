@@ -1,5 +1,15 @@
 export type MediaType = 'image' | 'video' | 'audio' | 'svg' | 'font' | '3d' | 'other';
 
+export type ViewLayoutMode =
+  | 'extra-large'
+  | 'large'
+  | 'medium'
+  | 'small'
+  | 'list'
+  | 'details'
+  | 'tiles'
+  | 'content';
+
 export interface MediaItem {
   id: string;
   name: string;
@@ -14,6 +24,7 @@ export interface MediaItem {
   mtime: number;
   formattedDate: string;
   webviewUri: string;
+  thumbWebviewUri?: string;
   width?: number;
   height?: number;
   duration?: number;
@@ -39,7 +50,7 @@ export interface ScanOptions {
 
 export type WebviewToExtensionMessage =
   | { type: 'ready' }
-  | { type: 'scanFolder'; folderPath?: string; recursive?: boolean }
+  | { type: 'scanFolder'; folderPath?: string; recursive?: boolean; navigationMode?: 'root' | 'preserve' }
   | { type: 'selectFolder' }
   | { type: 'openFile'; path: string }
   | { type: 'revealInExplorer'; path: string }
@@ -48,21 +59,52 @@ export type WebviewToExtensionMessage =
   | { type: 'deleteFile'; path: string }
   | { type: 'renameFile'; path: string; newName: string }
   | { type: 'getSubfolders'; folderPath: string }
-  | { type: 'getSvgContent'; path: string };
+  | { type: 'getSvgContent'; path: string }
+  | {
+      type: 'storeThumbnail';
+      path: string;
+      size: number;
+      mtime: number;
+      width: number;
+      height: number;
+      webpBase64: string;
+    }
+  | {
+      type: 'invalidateThumbnail';
+      path: string;
+      size: number;
+      mtime: number;
+    }
+  | {
+      type: 'readImageFallback';
+      requestId: string;
+      path: string;
+    };
 
 export type ExtensionToWebviewMessage =
   | {
       type: 'scanResult';
+      scanId: number;
       folder: string;
       folderName: string;
       items: MediaItem[];
       subfolders: SubfolderInfo[];
       stats: MediaStats;
       workspaceFolders: { name: string; path: string }[];
+      isExplicitRoot?: boolean;
     }
-  | { type: 'scanProgress'; count: number }
+  | { type: 'scanProgress'; scanId: number; count: number }
   | { type: 'svgContent'; path: string; content: string }
   | { type: 'subfoldersResult'; parentPath: string; subfolders: SubfolderInfo[] }
   | { type: 'fileChanged'; folder: string }
+  | { type: 'visibilityChanged'; visible: boolean }
+  | { type: 'cacheCleared' }
+  | {
+      type: 'imageFallbackData';
+      requestId: string;
+      mimeType: string;
+      base64?: string;
+      error?: string;
+    }
   | { type: 'error'; message: string };
 

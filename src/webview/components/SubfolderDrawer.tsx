@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { memo } from 'react';
 import { X, Folder, ArrowUpLeft, HardDrive } from 'lucide-react';
 import { SubfolderInfo } from '../../types';
 import { vscode } from '../vscode';
@@ -12,7 +12,40 @@ interface SubfolderDrawerProps {
   recursive: boolean;
 }
 
-export const SubfolderDrawer: React.FC<SubfolderDrawerProps> = ({
+/**
+ * Computes the parent folder path cleanly across Windows (preserving trailing '\' on drive roots like D:\)
+ * and POSIX paths (returning '/' for top-level folders, or null when already at root).
+ */
+export function getParentFolder(folderPath: string): string | null {
+  if (!folderPath) return null;
+
+  // Preserve root detection before stripping trailing separators
+  if (folderPath === '/' || /^[A-Za-z]:[\\/]?$/.test(folderPath)) {
+    return null;
+  }
+
+  const trimmed = folderPath.replace(/[\\/]+$/, '');
+  if (!trimmed || /^[A-Za-z]:$/.test(trimmed)) {
+    return null;
+  }
+
+  const sepIdx = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'));
+  if (sepIdx === -1) {
+    return null;
+  }
+
+  if (sepIdx === 0) {
+    return '/';
+  }
+
+  let parent = trimmed.slice(0, sepIdx);
+  if (/^[A-Za-z]:$/.test(parent)) {
+    parent += '\\';
+  }
+  return parent;
+}
+
+export const SubfolderDrawer: React.FC<SubfolderDrawerProps> = memo(({
   isOpen,
   onClose,
   currentFolder,
@@ -22,18 +55,20 @@ export const SubfolderDrawer: React.FC<SubfolderDrawerProps> = ({
 }) => {
   if (!isOpen) return null;
 
+  const parentFolder = getParentFolder(currentFolder);
+
   const navigateTo = (targetPath: string) => {
     vscode.postMessage({
       type: 'scanFolder',
       folderPath: targetPath,
       recursive,
+      navigationMode: 'root',
     });
   };
 
   const navigateParent = () => {
-    const parent = currentFolder.replace(/[\\/][^\\/]+[\\/]?$/, '');
-    if (parent && parent !== currentFolder) {
-      navigateTo(parent);
+    if (parentFolder) {
+      navigateTo(parentFolder);
     }
   };
 
@@ -51,7 +86,15 @@ export const SubfolderDrawer: React.FC<SubfolderDrawerProps> = ({
 
       <div className="drawer-list">
         {/* Parent Directory */}
-        <div className="drawer-folder-item" onClick={navigateParent}>
+        <div
+          className="drawer-folder-item"
+          onClick={parentFolder ? navigateParent : undefined}
+          style={{
+            opacity: parentFolder ? 1 : 0.4,
+            cursor: parentFolder ? 'pointer' : 'default',
+          }}
+          title={parentFolder ? `Go up to ${parentFolder}` : 'Already at filesystem root'}
+        >
           <ArrowUpLeft size={15} style={{ opacity: 0.7 }} />
           <span>.. (Go Up)</span>
         </div>
@@ -137,5 +180,6 @@ export const SubfolderDrawer: React.FC<SubfolderDrawerProps> = ({
       </div>
     </div>
   );
-};
+});
 
+SubfolderDrawer.displayName = 'SubfolderDrawer';

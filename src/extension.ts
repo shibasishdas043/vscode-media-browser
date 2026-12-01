@@ -2,13 +2,23 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { MediaBrowserPanel } from './views/mediaBrowserPanel';
+import { ThumbnailCacheService } from './services/thumbnailCache';
+
+let sharedThumbnailCache: ThumbnailCacheService | undefined;
 
 export function activate(context: vscode.ExtensionContext) {
   console.log('Media Browser extension is now active!');
 
+  const storagePath = context.globalStorageUri?.fsPath;
+  if (storagePath) {
+    sharedThumbnailCache = new ThumbnailCacheService(storagePath);
+    void sharedThumbnailCache.ensureInitialized();
+    context.subscriptions.push(sharedThumbnailCache);
+  }
+
   // Command: Open workspace media in new tab
   const openCmd = vscode.commands.registerCommand('mediaBrowser.open', () => {
-    MediaBrowserPanel.createOrShow(context.extensionUri);
+    MediaBrowserPanel.createOrShow(context.extensionUri, undefined, sharedThumbnailCache);
   });
 
   // Command: Browse specific folder via dialog
@@ -21,7 +31,7 @@ export function activate(context: vscode.ExtensionContext) {
     });
 
     if (uris && uris.length > 0) {
-      MediaBrowserPanel.createOrShow(context.extensionUri, uris[0].fsPath);
+      MediaBrowserPanel.createOrShow(context.extensionUri, uris[0].fsPath, sharedThumbnailCache);
     }
   });
 
@@ -44,7 +54,7 @@ export function activate(context: vscode.ExtensionContext) {
         }
       }
 
-      MediaBrowserPanel.createOrShow(context.extensionUri, targetPath);
+      MediaBrowserPanel.createOrShow(context.extensionUri, targetPath, sharedThumbnailCache);
     }
   );
 
@@ -52,6 +62,18 @@ export function activate(context: vscode.ExtensionContext) {
   const refreshCmd = vscode.commands.registerCommand('mediaBrowser.refresh', () => {
     if (MediaBrowserPanel.currentPanel) {
       MediaBrowserPanel.currentPanel.refreshMedia();
+    }
+  });
+
+  // Command: Clear persistent thumbnail cache
+  const clearCacheCmd = vscode.commands.registerCommand('mediaBrowser.clearCache', async () => {
+    if (sharedThumbnailCache) {
+      await sharedThumbnailCache.clear();
+      if (MediaBrowserPanel.currentPanel) {
+        MediaBrowserPanel.currentPanel.notifyCacheCleared();
+        await MediaBrowserPanel.currentPanel.refreshMedia();
+      }
+      vscode.window.setStatusBarMessage('$(check) Media Browser thumbnail cache cleared', 2500);
     }
   });
 
@@ -67,6 +89,7 @@ export function activate(context: vscode.ExtensionContext) {
     openFolderCmd,
     openFromContextMenuCmd,
     refreshCmd,
+    clearCacheCmd,
     statusBarItem
   );
 }
@@ -84,5 +107,6 @@ export * from './services/mediaClassifier';
 export * from './services/fileScanner';
 export * from './services/fileOperations';
 export * from './services/fileWatcher';
+export * from './services/thumbnailCache';
 export * from './views/mediaBrowserPanel';
 export * from './types';

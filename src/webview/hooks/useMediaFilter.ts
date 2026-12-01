@@ -2,11 +2,68 @@ import { useState, useMemo, useCallback, useDeferredValue } from 'react';
 import { MediaItem, MediaType } from '../../types';
 import { SortOption } from '../components/Toolbar';
 
-export function useMediaFilter(items: MediaItem[]) {
+export const nameCollator = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: 'base',
+});
+
+function compareExactStrings(a: string, b: string): number {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+
+function compareByNameAsc(a: MediaItem, b: MediaItem): number {
+  const aName = a.name ?? '';
+  const bName = b.name ?? '';
+  const aRel = a.relativePath ?? aName;
+  const bRel = b.relativePath ?? bName;
+  const aPath = a.path ?? aRel;
+  const bPath = b.path ?? bRel;
+  return (
+    nameCollator.compare(aName, bName) ||
+    nameCollator.compare(aRel, bRel) ||
+    compareExactStrings(aName, bName) ||
+    compareExactStrings(aPath, bPath)
+  );
+}
+
+export function sortMediaItems(items: MediaItem[], sortBy: SortOption): MediaItem[] {
+  return [...items].sort((a, b) => {
+    const aSize = Number.isFinite(a.size) ? a.size : 0;
+    const bSize = Number.isFinite(b.size) ? b.size : 0;
+    const aTime = Number.isFinite(a.mtime) ? a.mtime : 0;
+    const bTime = Number.isFinite(b.mtime) ? b.mtime : 0;
+
+    switch (sortBy) {
+      case 'name-asc':
+        return compareByNameAsc(a, b);
+      case 'name-desc':
+        return -compareByNameAsc(a, b);
+      case 'size-desc':
+        return bSize - aSize || compareByNameAsc(a, b);
+      case 'size-asc':
+        return aSize - bSize || compareByNameAsc(a, b);
+      case 'date-desc':
+        return bTime - aTime || compareByNameAsc(a, b);
+      case 'date-asc':
+        return aTime - bTime || compareByNameAsc(a, b);
+      case 'type':
+        return (
+          nameCollator.compare(a.type ?? '', b.type ?? '') ||
+          nameCollator.compare(a.extension ?? '', b.extension ?? '') ||
+          compareByNameAsc(a, b)
+        );
+      default:
+        return 0;
+    }
+  });
+}
+
+export function useMediaFilter(items: MediaItem[], initialSortBy: SortOption = 'name-asc') {
   const [search, setSearch] = useState<string>('');
   const [selectedType, setSelectedType] = useState<MediaType | 'all'>('all');
   const [selectedExt, setSelectedExt] = useState<string | null>(null);
-  const [sortBy, setSortBy] = useState<SortOption>('name-asc');
+  const [sortBy, setSortBy] = useState<SortOption>(initialSortBy);
 
   // Defer search filter computation so keystrokes remain 100% responsive without jitter
   const deferredSearch = useDeferredValue(search);
@@ -20,7 +77,7 @@ export function useMediaFilter(items: MediaItem[]) {
     }
     return Array.from(map.entries())
       .map(([ext, count]) => ({ ext, count }))
-      .sort((a, b) => b.count - a.count);
+      .sort((a, b) => b.count - a.count || nameCollator.compare(a.ext, b.ext));
   }, [items, selectedType]);
 
   // Filter and sort items
@@ -46,27 +103,7 @@ export function useMediaFilter(items: MediaItem[]) {
       result = result.filter((it) => it.extension === selectedExt);
     }
 
-    // Sorting
-    return [...result].sort((a, b) => {
-      switch (sortBy) {
-        case 'name-asc':
-          return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
-        case 'name-desc':
-          return b.name.localeCompare(a.name, undefined, { numeric: true, sensitivity: 'base' });
-        case 'size-desc':
-          return b.size - a.size;
-        case 'size-asc':
-          return a.size - b.size;
-        case 'date-desc':
-          return b.mtime - a.mtime;
-        case 'date-asc':
-          return a.mtime - b.mtime;
-        case 'type':
-          return a.type.localeCompare(b.type) || a.extension.localeCompare(b.extension);
-        default:
-          return 0;
-      }
-    });
+    return sortMediaItems(result, sortBy);
   }, [items, deferredSearch, selectedType, selectedExt, sortBy]);
 
   const hasFilterOrSearch = Boolean(search.trim() || selectedType !== 'all' || selectedExt);

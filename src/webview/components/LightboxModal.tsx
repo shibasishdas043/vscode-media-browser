@@ -24,6 +24,8 @@ import { FontViewer } from './FontViewer';
 
 interface LightboxModalProps {
   item: MediaItem;
+  prevItem?: MediaItem | null;
+  nextItem?: MediaItem | null;
   currentIndex: number;
   totalItems: number;
   onClose: () => void;
@@ -34,6 +36,8 @@ interface LightboxModalProps {
 
 export const LightboxModal: React.FC<LightboxModalProps> = ({
   item,
+  prevItem,
+  nextItem,
   currentIndex,
   totalItems,
   onClose,
@@ -45,10 +49,16 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
   const [copiedAction, setCopiedAction] = useState<string | null>(null);
   const [showSidebar, setShowSidebar] = useState<boolean>(true);
 
-  // Reset dimensions when item changes
+  // Reset dimensions when item changes (pre-fill from cache if available)
   useEffect(() => {
-    setDimensions(null);
-  }, [item.id]);
+    setDimensions(
+      item.width && item.height ? { w: item.width, h: item.height } : null
+    );
+  }, [item.id, item.width, item.height]);
+
+  const handleDimensionsLoaded = React.useCallback((w: number, h: number) => {
+    setDimensions((prev) => (prev && prev.w === w && prev.h === h ? prev : { w, h }));
+  }, []);
 
   // Global keydown handler for Lightbox
   useEffect(() => {
@@ -172,12 +182,14 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
           {item.type === 'image' ? (
             <ImageViewer
               item={item}
-              onDimensionsLoaded={(w, h) => setDimensions({ w, h })}
+              prevItem={prevItem}
+              nextItem={nextItem}
+              onDimensionsLoaded={handleDimensionsLoaded}
             />
           ) : item.type === 'video' ? (
             <VideoPlayer
               item={item}
-              onDimensionsLoaded={(w, h) => setDimensions({ w, h })}
+              onDimensionsLoaded={handleDimensionsLoaded}
             />
           ) : item.type === 'audio' ? (
             <AudioPlayer item={item} />
@@ -259,14 +271,14 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
                 <span className="meta-prop-label">Path</span>
                 <button
                   className="btn-icon-micro"
-                  onClick={() => copyText(item.relativePath, 'pathInline', `Copied path`)}
-                  title="Copy relative path"
+                  onClick={() => copyText(item.path, 'pathInline', `Copied full path: ${item.path}`)}
+                  title={`Copy full path (${item.path})`}
                 >
                   {copiedAction === 'pathInline' ? <Check size={11} color="#34d399" /> : <Copy size={11} />}
                 </button>
               </div>
-              <div className="meta-path-code" title={item.relativePath}>
-                {item.relativePath}
+              <div className="meta-path-code" title={item.path}>
+                {item.path}
               </div>
             </div>
           </div>
@@ -280,19 +292,9 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
             <div className="copy-action-grid">
               <button
                 className="btn-compact"
+                style={{ gridColumn: '1 / -1' }}
                 onClick={() =>
-                  copyText(item.relativePath, 'relPath', `Copied relative path`)
-                }
-                title={item.relativePath}
-              >
-                {copiedAction === 'relPath' ? <Check size={12} color="#34d399" /> : <Copy size={12} />}
-                <span>Relative Path</span>
-              </button>
-
-              <button
-                className="btn-compact"
-                onClick={() =>
-                  copyText(item.path, 'absPath', `Copied full path`)
+                  copyText(item.path, 'absPath', `Copied full path: ${item.path}`)
                 }
                 title={item.path}
               >
@@ -300,13 +302,13 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
                 <span>Full Path</span>
               </button>
 
-              {(item.type === 'image' || item.type === 'svg') && (
+              {(item.type === 'image' || item.type === 'svg') ? (
                 <>
                   <button
                     className="btn-compact"
                     onClick={() =>
                       copyText(
-                        `![${item.name}](${item.relativePath.replace(/\\/g, '/')})`,
+                        `![${item.name}](${item.path.replace(/\\/g, '/')})`,
                         'md',
                         'Copied Markdown syntax'
                       )
@@ -320,7 +322,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
                     className="btn-compact"
                     onClick={() =>
                       copyText(
-                        `<img src="${item.relativePath.replace(/\\/g, '/')}" alt="${item.name}" />`,
+                        `<img src="${item.path.replace(/\\/g, '/')}" alt="${item.name}" />`,
                         'html',
                         'Copied HTML tag'
                       )
@@ -330,7 +332,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
                     <span>HTML &lt;img&gt;</span>
                   </button>
                 </>
-              )}
+              ) : null}
             </div>
           </div>
 
@@ -346,23 +348,15 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
                 <span>Open in Editor</span>
               </button>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                <button
-                  className="btn-compact"
-                  onClick={() => vscode.postMessage({ type: 'revealInExplorer', path: item.path })}
-                >
-                  <FolderOpen size={12} />
-                  <span>Explorer</span>
-                </button>
-
-                <button
-                  className="btn-compact"
-                  onClick={() => vscode.postMessage({ type: 'revealInOS', path: item.path })}
-                >
-                  <ExternalLink size={12} />
-                  <span>File Manager</span>
-                </button>
-              </div>
+              <button
+                className="btn-compact"
+                style={{ width: '100%', justifyContent: 'center' }}
+                onClick={() => vscode.postMessage({ type: 'revealInOS', path: item.path })}
+                title="Reveal file in File Explorer"
+              >
+                <FolderOpen size={13} />
+                <span>Reveal in File Explorer</span>
+              </button>
 
               <button
                 className="btn-danger-ghost"

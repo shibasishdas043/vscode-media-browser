@@ -49,7 +49,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
               onClick={() => vscode.postMessage({ type: 'selectFolder' })}
             >
               <Folder size={14} />
-              <span>Choose Another Folder</span>
+              <span>Choose Folder</span>
             </button>
           </div>
         </>

@@ -10,4 +10,5 @@ esbuild.js
 .git/**
 .gitignore
 node_modules/**
+*.vsix
 

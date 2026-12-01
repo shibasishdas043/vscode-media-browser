@@ -105,25 +105,24 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({ item }) => {
         style={{
           width: '100%',
           maxWidth: 520,
-          background: 'rgba(25, 20, 32, 0.85)',
-          backdropFilter: 'blur(16px)',
-          borderRadius: 'var(--mb-radius-xl)',
-          border: '1px solid rgba(244, 114, 182, 0.25)',
+          background: '#131622',
+          borderRadius: 8,
+          border: '1px solid rgba(255, 255, 255, 0.08)',
           padding: 32,
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
           gap: 24,
-          boxShadow: '0 16px 40px rgba(0,0,0,0.4)',
         }}
       >
-        {/* Animated Soundwave Visual */}
+        {/* Soundwave Visual */}
         <div
           style={{
             width: 110,
             height: 110,
             borderRadius: '50%',
-            background: 'radial-gradient(circle, rgba(244, 114, 182, 0.25) 0%, rgba(0,0,0,0) 70%)',
+            background: 'rgba(255, 255, 255, 0.04)',
+            border: '1px solid rgba(255, 255, 255, 0.08)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -181,17 +180,16 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({ item }) => {
             <button
               onClick={togglePlay}
               style={{
-                width: 46,
-                height: 46,
+                width: 44,
+                height: 44,
                 borderRadius: '50%',
-                background: '#f472b6',
+                background: '#0e639c',
                 border: 'none',
-                color: '#111',
+                color: '#ffffff',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 cursor: 'pointer',
-                boxShadow: '0 4px 16px rgba(244, 114, 182, 0.4)',
               }}
               title={isPlaying ? 'Pause' : 'Play'}
             >

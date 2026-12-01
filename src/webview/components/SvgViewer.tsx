@@ -53,11 +53,10 @@ export const SvgViewer: React.FC<SvgViewerProps> = ({ item, svgCode }) => {
           display: 'flex',
           alignItems: 'center',
           gap: 8,
-          background: 'rgba(15, 15, 24, 0.88)',
-          backdropFilter: 'blur(10px)',
+          background: '#181b29',
           padding: '6px 14px',
-          borderRadius: 'var(--mb-radius-xl)',
-          border: '1px solid rgba(255, 255, 255, 0.15)',
+          borderRadius: 6,
+          border: '1px solid rgba(255, 255, 255, 0.1)',
           zIndex: 30,
         }}
       >
@@ -138,9 +137,9 @@ export const SvgViewer: React.FC<SvgViewerProps> = ({ item, svgCode }) => {
             }
             style={{
               padding: 24,
-              borderRadius: 12,
+              borderRadius: 6,
               backgroundColor: bgMode === 'dark' ? '#111' : bgMode === 'light' ? '#fff' : undefined,
-              boxShadow: '0 10px 40px rgba(0,0,0,0.5)',
+              border: '1px solid rgba(255, 255, 255, 0.08)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
