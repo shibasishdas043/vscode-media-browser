@@ -4,7 +4,12 @@
   "description": "A fast, beautiful, and scalable media browser for images, videos, audio, SVGs, and fonts inside VS Code.",
   "version": "0.2.15",
   "icon": "resources/icon.png",
+  "license": "MIT",
   "publisher": "media-tools",
+  "homepage": "https://github.com/shibasishdas043/vscode-media-browser#readme",
+  "bugs": {
+    "url": "https://github.com/shibasishdas043/vscode-media-browser/issues"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/shibasishdas043/vscode-media-browser"
@@ -19,14 +24,20 @@
   ],
   "keywords": [
     "media",
+    "media-browser",
     "image",
+    "image-viewer",
     "video",
     "audio",
     "svg",
+    "font-preview",
     "gallery",
     "browser",
     "assets",
-    "preview"
+    "preview",
+    "file-explorer",
+    "lightbox",
+    "thumbnails"
   ],
   "main": "./dist/extension.js",
   "activationEvents": [

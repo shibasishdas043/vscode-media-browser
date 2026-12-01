@@ -6,10 +6,11 @@
 
 **A fast, lightweight, Explorer-style media studio inside VS Code for browsing images, videos, audio, SVGs, fonts, and 3D assets.**
 
+[![Release](https://img.shields.io/github/v/release/shibasishdas043/vscode-media-browser?color=blue)](https://github.com/shibasishdas043/vscode-media-browser/releases)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5%2B-3178C6.svg)](https://www.typescriptlang.org/)
 [![React](https://img.shields.io/badge/React-19-61DAFB.svg)](https://react.dev/)
 [![VS Code](https://img.shields.io/badge/VS%20Code-%5E1.75.0-007ACC.svg)](https://code.visualstudio.com/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 </div>
 
