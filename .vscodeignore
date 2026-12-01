@@ -9,6 +9,7 @@ esbuild.js
 *.tsbuildinfo
 .git/**
 .gitignore
+AGENTS.md
 node_modules/**
 *.vsix
 
