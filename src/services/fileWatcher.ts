@@ -19,7 +19,10 @@ export function shouldHandleWatcherEvent(
   const normalizedTarget = path.normalize(targetPath).toLowerCase();
   for (const prefix of ignoredPrefixes) {
     if (!prefix) continue;
-    const normalizedPrefix = path.normalize(prefix).toLowerCase();
+    let normalizedPrefix = path.normalize(prefix).toLowerCase();
+    if (normalizedPrefix.length > 1 && normalizedPrefix.endsWith(path.sep)) {
+      normalizedPrefix = normalizedPrefix.slice(0, -1);
+    }
     if (
       normalizedTarget === normalizedPrefix ||
       normalizedTarget.startsWith(normalizedPrefix + path.sep)

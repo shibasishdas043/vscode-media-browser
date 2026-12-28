@@ -4,14 +4,10 @@ export function registerDynamicFontFace(fontId: string, fontUri: string): string
   const styleId = `style_${fontName}`;
 
   if (!document.getElementById(styleId)) {
+    const safeUrl = fontUri.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
     const style = document.createElement('style');
     style.id = styleId;
-    style.innerHTML = `
-      @font-face {
-        font-family: '${fontName}';
-        src: url('${fontUri}');
-      }
-    `;
+    style.textContent = `@font-face { font-family: '${fontName}'; src: url('${safeUrl}'); }`;
     document.head.appendChild(style);
   }
 

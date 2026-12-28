@@ -81,6 +81,12 @@ export type WebviewToExtensionMessage =
       path: string;
     };
 
+export interface InitialExtensionConfig {
+  defaultView?: 'grid' | 'list';
+  defaultThumbnailSize?: number;
+  includeSubfoldersByDefault?: boolean;
+}
+
 export type ExtensionToWebviewMessage =
   | {
       type: 'scanResult';
@@ -92,6 +98,8 @@ export type ExtensionToWebviewMessage =
       stats: MediaStats;
       workspaceFolders: { name: string; path: string }[];
       isExplicitRoot?: boolean;
+      recursive?: boolean;
+      defaultConfig?: InitialExtensionConfig;
     }
   | { type: 'scanProgress'; scanId: number; count: number }
   | { type: 'svgContent'; path: string; content: string }

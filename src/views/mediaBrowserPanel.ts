@@ -16,9 +16,21 @@ import { FolderWatcher } from '../services/fileWatcher';
 import { getMimeType } from '../services/mediaClassifier';
 import { ThumbnailCacheService } from '../services/thumbnailCache';
 import { getWebviewHtml } from './webviewHtml';
-import { ExtensionToWebviewMessage, WebviewToExtensionMessage } from '../types';
+import {
+  ExtensionToWebviewMessage,
+  InitialExtensionConfig,
+  WebviewToExtensionMessage,
+} from '../types';
 
 const MAX_FALLBACK_READ_BYTES = 50 * 1024 * 1024; // 50 MB guard
+
+function normalizePathKey(p: string): string {
+  const n = path.normalize(p);
+  const trimmed = n.length > 1 && n.endsWith(path.sep) && !/^[A-Za-z]:\\$/.test(n)
+    ? n.slice(0, -1)
+    : n;
+  return process.platform === 'win32' ? trimmed.toLowerCase() : trimmed;
+}
 
 export class MediaBrowserPanel {
   public static currentPanel: MediaBrowserPanel | undefined;
@@ -33,6 +45,8 @@ export class MediaBrowserPanel {
   private _watcher: FolderWatcher;
   private _scanGeneration = 0;
   private _activeScanSignal: { aborted: boolean } | undefined;
+  private _pendingExplicitRoot = false;
+  private _defaultConfig: InitialExtensionConfig;
   private _disposed = false;
 
   public static createOrShow(
@@ -48,7 +62,11 @@ export class MediaBrowserPanel {
 
     if (MediaBrowserPanel.currentPanel) {
       MediaBrowserPanel.currentPanel._panel.reveal(column);
-      if (initialFolder && initialFolder !== MediaBrowserPanel.currentPanel._currentFolder) {
+      if (
+        initialFolder &&
+        normalizePathKey(initialFolder) !==
+          normalizePathKey(MediaBrowserPanel.currentPanel._currentFolder)
+      ) {
         MediaBrowserPanel.currentPanel.setFolder(initialFolder);
       }
       return;
@@ -116,6 +134,11 @@ export class MediaBrowserPanel {
 
     const config = vscode.workspace.getConfiguration('mediaBrowser');
     this._recursive = config.get<boolean>('includeSubfoldersByDefault', false);
+    this._defaultConfig = {
+      defaultView: config.get<'grid' | 'list'>('defaultView', 'grid'),
+      defaultThumbnailSize: config.get<number>('defaultThumbnailSize', 180),
+      includeSubfoldersByDefault: this._recursive,
+    };
 
     this._updateTitle();
     this._panel.iconPath = vscode.Uri.joinPath(this._extensionUri, 'resources', 'media-icon.svg');
@@ -176,10 +199,14 @@ export class MediaBrowserPanel {
       const folderUri = vscode.Uri.file(folderPath);
       const parsed = path.parse(folderPath);
       const driveRoot = parsed.root ? vscode.Uri.file(parsed.root) : folderUri;
+      const newRoots =
+        normalizePathKey(folderUri.fsPath) === normalizePathKey(driveRoot.fsPath)
+          ? [folderUri]
+          : [folderUri, driveRoot];
 
       this._panel.webview.options = {
         enableScripts: true,
-        localResourceRoots: [...currentRoots, folderUri, driveRoot],
+        localResourceRoots: [...currentRoots, ...newRoots],
       };
     } catch (err) {
       console.error('Failed to update webview localResourceRoots:', err);
@@ -187,6 +214,7 @@ export class MediaBrowserPanel {
   }
 
   public setFolder(folderPath: string) {
+    if (this._disposed) return;
     this._currentFolder = folderPath;
     this._updateTitle();
     this._watcher.watch(folderPath);
@@ -204,6 +232,9 @@ export class MediaBrowserPanel {
 
   public async refreshMedia(isExplicitRoot = false) {
     if (this._disposed) return;
+
+    // Preserve explicit root intent if a watcher event interrupts an in-flight root scan
+    this._pendingExplicitRoot = this._pendingExplicitRoot || isExplicitRoot;
 
     if (this._activeScanSignal) {
       this._activeScanSignal.aborted = true;
@@ -237,6 +268,9 @@ export class MediaBrowserPanel {
         return;
       }
 
+      const resolvedExplicitRoot = this._pendingExplicitRoot;
+      this._pendingExplicitRoot = false;
+
       const workspaceFolders = (vscode.workspace.workspaceFolders || []).map((wf) => ({
         name: wf.name,
         path: wf.uri.fsPath,
@@ -251,12 +285,15 @@ export class MediaBrowserPanel {
         subfolders,
         stats,
         workspaceFolders,
-        isExplicitRoot,
+        isExplicitRoot: resolvedExplicitRoot,
+        recursive: this._recursive,
+        defaultConfig: this._defaultConfig,
       };
 
       this._panel.webview.postMessage(msg);
     } catch (err: any) {
       if (!signal.aborted && !this._disposed && scanId === this._scanGeneration) {
+        this._pendingExplicitRoot = false;
         this._panel.webview.postMessage({
           type: 'error',
           message: `Failed to scan directory: ${err?.message || String(err)}`,
@@ -272,7 +309,10 @@ export class MediaBrowserPanel {
         break;
       }
       case 'scanFolder': {
-        const folderChanged = Boolean(message.folderPath && message.folderPath !== this._currentFolder);
+        const folderChanged = Boolean(
+          message.folderPath &&
+            normalizePathKey(message.folderPath) !== normalizePathKey(this._currentFolder)
+        );
         if (folderChanged && message.folderPath) {
           this._currentFolder = message.folderPath;
           this._updateTitle();
@@ -328,6 +368,7 @@ export class MediaBrowserPanel {
       }
       case 'getSubfolders': {
         const subfolders = await getDirectSubfolders(message.folderPath);
+        if (this._disposed) return;
         this._panel.webview.postMessage({
           type: 'subfoldersResult',
           parentPath: message.folderPath,
@@ -337,6 +378,7 @@ export class MediaBrowserPanel {
       }
       case 'getSvgContent': {
         const content = await readSvgContent(message.path);
+        if (this._disposed) return;
         this._panel.webview.postMessage({
           type: 'svgContent',
           path: message.path,
@@ -365,6 +407,7 @@ export class MediaBrowserPanel {
       case 'readImageFallback': {
         try {
           const stat = await fs.promises.stat(message.path);
+          if (this._disposed) return;
           if (stat.size > MAX_FALLBACK_READ_BYTES) {
             this._panel.webview.postMessage({
               type: 'imageFallbackData',
@@ -375,6 +418,7 @@ export class MediaBrowserPanel {
             break;
           }
           const buf = await fs.promises.readFile(message.path);
+          if (this._disposed) return;
           this._panel.webview.postMessage({
             type: 'imageFallbackData',
             requestId: message.requestId,
@@ -382,6 +426,7 @@ export class MediaBrowserPanel {
             base64: buf.toString('base64'),
           } satisfies ExtensionToWebviewMessage);
         } catch (err: any) {
+          if (this._disposed) return;
           this._panel.webview.postMessage({
             type: 'imageFallbackData',
             requestId: message.requestId,

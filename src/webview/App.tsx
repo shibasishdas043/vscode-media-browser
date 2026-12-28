@@ -1,4 +1,4 @@
-import React, { useState, useRef, useCallback, useEffect } from 'react';
+import React, { useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
 import { Header } from './components/Header';
 import { Toolbar, SortOption } from './components/Toolbar';
 import { MediaGrid } from './components/MediaGrid';
@@ -11,6 +11,7 @@ import { useMediaData } from './hooks/useMediaData';
 import { useMediaFilter } from './hooks/useMediaFilter';
 import { useLightbox } from './hooks/useLightbox';
 import { vscode } from './vscode';
+import { isSameFolderPath } from './utils/folderHistory';
 import { ViewLayoutMode } from '../types';
 
 interface PersistedUiState {
@@ -39,6 +40,14 @@ function resolveInitialLayout(state: PersistedUiState): ViewLayoutMode {
   return 'medium';
 }
 
+function mapThumbnailSizeToLayout(size: number | undefined): ViewLayoutMode | null {
+  if (typeof size !== 'number' || !Number.isFinite(size)) return null;
+  if (size >= 250) return 'extra-large';
+  if (size >= 200) return 'large';
+  if (size <= 140) return 'small';
+  return 'medium';
+}
+
 function resolveInitialSort(state: PersistedUiState): SortOption {
   if (state.sortBy && VALID_SORT_OPTIONS.has(state.sortBy)) {
     return state.sortBy;
@@ -48,6 +57,13 @@ function resolveInitialSort(state: PersistedUiState): SortOption {
 
 export const App: React.FC = () => {
   const initialUiState = useRef<PersistedUiState>(vscode.getState() || {}).current;
+  const hasPersistedLayoutRef = useRef<boolean>(
+    Boolean(initialUiState.viewLayout || initialUiState.viewMode)
+  );
+  const hasPersistedRecursiveRef = useRef<boolean>(
+    typeof initialUiState.recursive === 'boolean'
+  );
+  const appliedInitialConfigRef = useRef<boolean>(false);
 
   // Layout & Visual preferences
   const [viewLayout, setViewLayout] = useState<ViewLayoutMode>(() =>
@@ -71,6 +87,8 @@ export const App: React.FC = () => {
     svgCodes,
     loading,
     scanProgressCount,
+    initialConfig,
+    syncedRecursive,
     rescan,
     canGoBack,
     canGoForward,
@@ -79,6 +97,24 @@ export const App: React.FC = () => {
     goBack,
     goForward,
   } = useMediaData();
+
+  // Sync VS Code settings once on initial load when user has no persisted webview preference
+  useEffect(() => {
+    if (appliedInitialConfigRef.current || !initialConfig) return;
+    appliedInitialConfigRef.current = true;
+
+    if (!hasPersistedLayoutRef.current) {
+      if (initialConfig.defaultView === 'list') {
+        setViewLayout('details');
+      } else {
+        const mapped = mapThumbnailSizeToLayout(initialConfig.defaultThumbnailSize);
+        if (mapped) setViewLayout(mapped);
+      }
+    }
+    if (!hasPersistedRecursiveRef.current && typeof syncedRecursive === 'boolean') {
+      setRecursive(syncedRecursive);
+    }
+  }, [initialConfig, syncedRecursive]);
 
   // Filter & Search Engine
   const {
@@ -94,6 +130,7 @@ export const App: React.FC = () => {
     filteredItems,
     hasFilterOrSearch,
     clearFilters,
+    deferredSearch,
   } = useMediaFilter(items, resolveInitialSort(initialUiState));
 
   useEffect(() => {
@@ -108,9 +145,13 @@ export const App: React.FC = () => {
   }, [viewLayout, sortBy, fitMode, checkerboard, recursive, drawerOpen]);
 
   // Clear search and active filter whenever folder changes
+  const prevFolderRef = useRef<string>('');
   useEffect(() => {
-    if (folder) {
+    if (folder && prevFolderRef.current && !isSameFolderPath(prevFolderRef.current, folder)) {
       clearFilters();
+    }
+    if (folder) {
+      prevFolderRef.current = folder;
     }
   }, [folder, clearFilters]);
 
@@ -129,7 +170,7 @@ export const App: React.FC = () => {
   const scrollContainerRef = useRef<HTMLElement | null>(null);
   const gridWrapperRef = useRef<HTMLDivElement | null>(null);
 
-  // Disable card hover hit-testing while actively scrolling via direct DOM class (zero React re-renders)
+  // Disable hover hit-testing while actively scrolling across all view layouts (zero React re-renders)
   useEffect(() => {
     const scroller = scrollContainerRef.current;
     if (!scroller) return;
@@ -138,14 +179,15 @@ export const App: React.FC = () => {
     const supportsScrollEnd = 'onscrollend' in window;
 
     const markScrolling = () => {
-      gridWrapperRef.current?.classList.add('is-scrolling');
-      if (!supportsScrollEnd) {
-        if (fallbackTimer) clearTimeout(fallbackTimer);
-        fallbackTimer = window.setTimeout(() => {
-          fallbackTimer = null;
-          gridWrapperRef.current?.classList.remove('is-scrolling');
-        }, 120);
-      }
+      if (scroller.classList.contains('is-lightbox-open')) return;
+      scroller.classList.add('is-scrolling');
+      // Always schedule a safety fallback even when `scrollend` is supported, because
+      // synthetic/clamped scroll events in Chromium/Electron do not always emit `scrollend`.
+      if (fallbackTimer) clearTimeout(fallbackTimer);
+      fallbackTimer = window.setTimeout(() => {
+        fallbackTimer = null;
+        scroller.classList.remove('is-scrolling');
+      }, 120);
     };
 
     const markScrollEnded = () => {
@@ -153,7 +195,7 @@ export const App: React.FC = () => {
         clearTimeout(fallbackTimer);
         fallbackTimer = null;
       }
-      gridWrapperRef.current?.classList.remove('is-scrolling');
+      scroller.classList.remove('is-scrolling');
     };
 
     scroller.addEventListener('scroll', markScrolling, { passive: true });
@@ -163,6 +205,7 @@ export const App: React.FC = () => {
 
     return () => {
       if (fallbackTimer) clearTimeout(fallbackTimer);
+      scroller.classList.remove('is-scrolling');
       scroller.removeEventListener('scroll', markScrolling);
       if (supportsScrollEnd) {
         scroller.removeEventListener('scrollend', markScrollEnded);
@@ -170,13 +213,17 @@ export const App: React.FC = () => {
     };
   }, []);
 
+  // Ensure card clicks are never left disabled across lightbox open/close transitions
+  useLayoutEffect(() => {
+    scrollContainerRef.current?.classList.remove('is-scrolling');
+  }, [lightboxItem]);
+
   const handleToggleRecursive = useCallback(() => {
-    setRecursive((prev) => {
-      const nextVal = !prev;
-      rescan(folder, nextVal);
-      return nextVal;
-    });
-  }, [folder, rescan]);
+    const nextVal = !recursive;
+    hasPersistedRecursiveRef.current = true;
+    setRecursive(nextVal);
+    rescan(folder, nextVal);
+  }, [recursive, folder, rescan]);
 
   const handleRefresh = useCallback(() => {
     rescan(folder, recursive);
@@ -252,6 +299,8 @@ export const App: React.FC = () => {
       window.removeEventListener('mouseup', onMouseUp);
     };
   }, [lightboxItem, canGoBack, canGoForward, handleGoBack, handleGoForward]);
+
+  const scrollResetKey = `${folder}|${deferredSearch}|${selectedType}|${selectedExt ?? ''}|${sortBy}|${viewLayout}`;
 
   return (
     <div className="app-container">
@@ -340,12 +389,14 @@ export const App: React.FC = () => {
             fitMode={fitMode}
             scrollContainerRef={scrollContainerRef}
             gridRef={gridWrapperRef}
+            scrollResetKey={scrollResetKey}
             onOpenLightbox={openItem}
           />
         ) : (
           <MediaList
             items={filteredItems}
             scrollContainerRef={scrollContainerRef}
+            scrollResetKey={scrollResetKey}
             onOpenLightbox={openItem}
           />
         )}

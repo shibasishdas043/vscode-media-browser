@@ -383,6 +383,9 @@ body {
   outline: none;
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
+.search-input.has-value {
+  padding-right: 26px;
+}
 .search-input:hover {
   background: rgba(255, 255, 255, 0.06);
   border-color: rgba(255, 255, 255, 0.15);
@@ -783,7 +786,7 @@ body {
   border: 1px solid rgba(255, 255, 255, 0.08);
   color: rgba(255, 255, 255, 0.65);
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
   padding: 0;
   box-sizing: border-box;
   box-shadow: none;
@@ -859,14 +862,8 @@ body {
 }
 
 .media-content.is-lightbox-open {
-  display: none;
-}
-
-@supports (content-visibility: hidden) {
-  .media-content.is-lightbox-open {
-    display: block;
-    content-visibility: hidden;
-  }
+  visibility: hidden;
+  pointer-events: none;
 }
 
 /* Virtualized Media Grid */
@@ -876,6 +873,8 @@ body {
   contain: layout style;
 }
 
+.media-content.is-scrolling .media-card,
+.media-content.is-scrolling .media-list-row,
 .media-grid-virtual.is-scrolling .media-card {
   pointer-events: none;
 }
@@ -952,6 +951,11 @@ body {
   opacity: 1;
 }
 
+.card-img.instant {
+  opacity: 1;
+  transition: none;
+}
+
 .media-card:hover .card-img {
   transform: none;
 }
@@ -1005,7 +1009,8 @@ body {
   transition: opacity 0.15s ease;
   z-index: 10;
 }
-.media-card:hover .card-actions-overlay {
+.media-card:hover .card-actions-overlay,
+.media-card:focus-within .card-actions-overlay {
   opacity: 1;
   pointer-events: auto;
   transform: none;
@@ -1090,7 +1095,13 @@ body {
   transition: transform 0.2s ease, opacity 0.2s ease;
 }
 .wave-bar.animating {
-  animation: wave 1.2s ease-in-out infinite alternate;
+  transform: scaleY(0.65);
+  opacity: 0.85;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wave-bar.animating {
+    animation: wave 1.2s ease-in-out infinite alternate;
+  }
 }
 @keyframes wave {
   0% { transform: scaleY(0.2); opacity: 0.4; }
@@ -1233,6 +1244,11 @@ body {
 }
 .compact-list-img.loaded {
   opacity: 1;
+}
+
+.compact-list-img.instant {
+  opacity: 1;
+  transition: none;
 }
 
 .compact-list-name {
@@ -1490,7 +1506,11 @@ body {
   background: #0d0f17;
   display: flex;
   flex-direction: column;
-  animation: lightboxFadeIn 0.16s ease-out;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lightbox-overlay {
+    animation: lightboxFadeIn 0.16s ease-out;
+  }
 }
 @keyframes lightboxFadeIn {
   from { opacity: 0; }
@@ -1662,7 +1682,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 .btn-icon-micro:hover {
   background: rgba(255, 255, 255, 0.1);
@@ -1687,7 +1707,7 @@ body {
   border: 1px solid rgba(255, 255, 255, 0.08);
   color: #cbd5e1;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
   white-space: nowrap;
 }
 .btn-compact:hover {
@@ -1735,7 +1755,7 @@ body {
   color: #94a3b8;
   font-size: 11px;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 .btn-danger-ghost:hover {
   color: #f87171;
@@ -1840,8 +1860,12 @@ body {
   z-index: 50;
   display: flex;
   flex-direction: column;
-  animation: slideIn 0.2s ease-out;
   box-shadow: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .subfolder-drawer {
+    animation: slideIn 0.2s ease-out;
+  }
 }
 @keyframes slideIn {
   from { transform: translateX(-100%); }

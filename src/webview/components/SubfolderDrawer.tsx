@@ -2,6 +2,7 @@ import React, { memo } from 'react';
 import { X, Folder, ArrowUpLeft, HardDrive } from 'lucide-react';
 import { SubfolderInfo } from '../../types';
 import { vscode } from '../vscode';
+import { isSameFolderPath } from '../utils/folderHistory';
 
 interface SubfolderDrawerProps {
   isOpen: boolean;
@@ -13,8 +14,8 @@ interface SubfolderDrawerProps {
 }
 
 /**
- * Computes the parent folder path cleanly across Windows (preserving trailing '\' on drive roots like D:\)
- * and POSIX paths (returning '/' for top-level folders, or null when already at root).
+ * Computes the parent folder path cleanly across Windows (preserving trailing '\' on drive roots like D:\),
+ * UNC share roots (\\server\share), and POSIX paths (returning '/' for top-level folders, or null at root).
  */
 export function getParentFolder(folderPath: string): string | null {
   if (!folderPath) return null;
@@ -26,6 +27,11 @@ export function getParentFolder(folderPath: string): string | null {
 
   const trimmed = folderPath.replace(/[\\/]+$/, '');
   if (!trimmed || /^[A-Za-z]:$/.test(trimmed)) {
+    return null;
+  }
+
+  // Stop at UNC share root (\\server\share)
+  if (/^\\\\[^\\]+\\[^\\]+$/.test(trimmed) || /^\/\/[^/]+\/[^/]+$/.test(trimmed)) {
     return null;
   }
 
@@ -79,7 +85,13 @@ export const SubfolderDrawer: React.FC<SubfolderDrawerProps> = memo(({
           <Folder size={16} color="var(--mb-accent)" />
           Quick Navigation
         </span>
-        <button className="btn-icon" onClick={onClose} style={{ width: 26, height: 26 }}>
+        <button
+          type="button"
+          className="btn-icon"
+          onClick={onClose}
+          style={{ width: 26, height: 26 }}
+          aria-label="Close Quick Navigation drawer"
+        >
           <X size={14} />
         </button>
       </div>
@@ -113,22 +125,25 @@ export const SubfolderDrawer: React.FC<SubfolderDrawerProps> = memo(({
             >
               Workspace Roots
             </div>
-            {workspaceFolders.map((wf) => (
-              <div
-                key={wf.path}
-                className="drawer-folder-item"
-                onClick={() => navigateTo(wf.path)}
-                style={{
-                  fontWeight: wf.path === currentFolder ? 600 : 400,
-                  color: wf.path === currentFolder ? 'var(--mb-accent)' : undefined,
-                }}
-              >
-                <HardDrive size={14} style={{ opacity: 0.7 }} />
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {wf.name}
-                </span>
-              </div>
-            ))}
+            {workspaceFolders.map((wf) => {
+              const isActiveRoot = isSameFolderPath(wf.path, currentFolder);
+              return (
+                <div
+                  key={wf.path}
+                  className="drawer-folder-item"
+                  onClick={() => navigateTo(wf.path)}
+                  style={{
+                    fontWeight: isActiveRoot ? 600 : 400,
+                    color: isActiveRoot ? 'var(--mb-accent)' : undefined,
+                  }}
+                >
+                  <HardDrive size={14} style={{ opacity: 0.7 }} />
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {wf.name}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         )}
 

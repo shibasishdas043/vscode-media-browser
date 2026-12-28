@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   ExtensionToWebviewMessage,
+  InitialExtensionConfig,
   MediaItem,
   MediaStats,
   SubfolderInfo,
@@ -20,7 +21,10 @@ import {
   getBackFolder,
   getForwardFolder,
   getFolderDisplayName,
+  isSameFolderPath,
 } from '../utils/folderHistory';
+
+const MAX_SVG_CACHE_ENTRIES = 32;
 
 const initialStats: MediaStats = {
   totalCount: 0,
@@ -47,6 +51,8 @@ export function useMediaData() {
   const [loading, setLoading] = useState<boolean>(true);
   const [scanProgressCount, setScanProgressCount] = useState<number>(0);
   const [svgCodes, setSvgCodes] = useState<Record<string, string>>({});
+  const [initialConfig, setInitialConfig] = useState<InitialExtensionConfig | null>(null);
+  const [syncedRecursive, setSyncedRecursive] = useState<boolean | undefined>(undefined);
   const [historyState, setHistoryState] = useState<FolderHistoryState>(() =>
     createInitialFolderHistory()
   );
@@ -54,7 +60,9 @@ export function useMediaData() {
     createInitialAnchoredRoot()
   );
   const currentFolderRef = useRef<string>('');
+  const latestScanIdRef = useRef<number>(0);
   const historyRef = useRef<FolderHistoryState>(historyState);
+  const pendingHistoryRollbackRef = useRef<FolderHistoryState | null>(null);
   const anchoredRootRef = useRef<AnchoredRootState>(anchoredRoot);
 
   useEffect(() => {
@@ -62,12 +70,19 @@ export function useMediaData() {
       const message = event.data;
       switch (message.type) {
         case 'scanProgress': {
+          if (message.scanId < latestScanIdRef.current) break;
+          latestScanIdRef.current = message.scanId;
           setScanProgressCount(message.count);
           break;
         }
         case 'scanResult': {
-          if (currentFolderRef.current && currentFolderRef.current !== message.folder) {
+          if (message.scanId < latestScanIdRef.current) break;
+          latestScanIdRef.current = message.scanId;
+          pendingHistoryRollbackRef.current = null;
+
+          if (currentFolderRef.current && !isSameFolderPath(currentFolderRef.current, message.folder)) {
             thumbnailManager.clearAll();
+            setSvgCodes({});
           }
           currentFolderRef.current = message.folder;
           const isRootReset = Boolean(message.isExplicitRoot);
@@ -90,6 +105,12 @@ export function useMediaData() {
             anchoredRootRef.current = nextAnchor;
             setAnchoredRoot(nextAnchor);
           }
+          if (message.defaultConfig) {
+            setInitialConfig((prev) => prev ?? message.defaultConfig ?? null);
+          }
+          if (typeof message.recursive === 'boolean') {
+            setSyncedRecursive(message.recursive);
+          }
           setFolder(message.folder);
           setFolderName(message.folderName);
           setItems(message.items);
@@ -101,14 +122,25 @@ export function useMediaData() {
           break;
         }
         case 'svgContent': {
-          setSvgCodes((prev) => ({
-            ...prev,
-            [message.path]: message.content,
-          }));
+          setSvgCodes((prev) => {
+            const next: Record<string, string> = {};
+            const keys = Object.keys(prev);
+            const start = Math.max(0, keys.length - (MAX_SVG_CACHE_ENTRIES - 1));
+            for (let i = start; i < keys.length; i++) {
+              const k = keys[i];
+              if (k !== message.path) {
+                next[k] = prev[k];
+              }
+            }
+            next[message.path] = message.content;
+            return next;
+          });
           break;
         }
         case 'subfoldersResult': {
-          setSubfolders(message.subfolders);
+          if (isSameFolderPath(message.parentPath, currentFolderRef.current)) {
+            setSubfolders(message.subfolders);
+          }
           break;
         }
         case 'visibilityChanged': {
@@ -126,6 +158,12 @@ export function useMediaData() {
           break;
         }
         case 'error': {
+          if (pendingHistoryRollbackRef.current) {
+            const prev = pendingHistoryRollbackRef.current;
+            pendingHistoryRollbackRef.current = null;
+            historyRef.current = prev;
+            setHistoryState(prev);
+          }
           setLoading(false);
           setScanProgressCount(0);
           break;
@@ -142,7 +180,7 @@ export function useMediaData() {
     };
   }, []);
 
-  const rescan = useCallback((targetFolder: string, recursive: boolean) => {
+  const postScan = useCallback((targetFolder: string, recursive: boolean) => {
     setLoading(true);
     setScanProgressCount(0);
     vscode.postMessage({
@@ -153,15 +191,24 @@ export function useMediaData() {
     });
   }, []);
 
+  const rescan = useCallback(
+    (targetFolder: string, recursive: boolean) => {
+      pendingHistoryRollbackRef.current = null;
+      postScan(targetFolder, recursive);
+    },
+    [postScan]
+  );
+
   const stepHistory = useCallback(
     (delta: -1 | 1, recursive: boolean) => {
       const { nextState, targetFolder } = stepFolderHistory(historyRef.current, delta);
       if (!targetFolder) return;
+      pendingHistoryRollbackRef.current = historyRef.current;
       historyRef.current = nextState;
       setHistoryState(nextState);
-      rescan(targetFolder, recursive);
+      postScan(targetFolder, recursive);
     },
-    [rescan]
+    [postScan]
   );
 
   const goBack = useCallback(
@@ -195,6 +242,8 @@ export function useMediaData() {
     loading,
     scanProgressCount,
     svgCodes,
+    initialConfig,
+    syncedRecursive,
     rescan,
     canGoBack,
     canGoForward,

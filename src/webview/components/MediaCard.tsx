@@ -1,4 +1,4 @@
-import React, { useRef, useState, useEffect, useCallback, memo } from 'react';
+import React, { useRef, useState, useEffect, useLayoutEffect, useCallback, memo } from 'react';
 import {
   ExternalLink,
   Copy,
@@ -49,6 +49,7 @@ export const MediaCard: React.FC<MediaCardProps> = memo(({
   const [audioDuration, setAudioDuration] = useState<string | null>(null);
   const [imgError, setImgError] = useState(false);
   const [isImgLoaded, setIsImgLoaded] = useState(false);
+  const [isInstantImg, setIsInstantImg] = useState(false);
   const [dimensions, setDimensions] = useState<{ w: number; h: number } | null>(
     item.width && item.height ? { w: item.width, h: item.height } : null
   );
@@ -58,27 +59,37 @@ export const MediaCard: React.FC<MediaCardProps> = memo(({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const hoverTimeoutRef = useRef<number | null>(null);
 
-  const { thumbSrc, thumbWidth, thumbHeight, handleThumbError } = useThumbnail(
+  const { thumbSrc, thumbWidth, thumbHeight, isCachedThumb, handleThumbError } = useThumbnail(
     item,
     orderIndex,
     isPriority
   );
   const displaySrc = item.type === 'svg' ? item.webviewUri : thumbSrc;
+  const imgStateClass = isInstantImg ? 'instant' : isImgLoaded ? 'loaded' : '';
 
-  useEffect(() => {
-    setImgError(false);
-    setIsImgLoaded(false);
-    setDimensions(
-      item.width && item.height ? { w: item.width, h: item.height } : null
-    );
+  const prevItemIdRef = useRef(item.id);
+  useLayoutEffect(() => {
+    if (prevItemIdRef.current !== item.id) {
+      prevItemIdRef.current = item.id;
+      setImgError(false);
+      setIsImgLoaded(false);
+      setIsInstantImg(false);
+      setDimensions(
+        item.width && item.height ? { w: item.width, h: item.height } : null
+      );
+    }
   }, [item.id, item.width, item.height]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const img = imgRef.current;
     if (img && img.complete && img.naturalWidth > 0) {
       setIsImgLoaded(true);
+      setIsInstantImg(true);
+    } else if (isCachedThumb && displaySrc?.startsWith('blob:')) {
+      setIsInstantImg(true);
+      setIsImgLoaded(true);
     }
-  }, [displaySrc]);
+  }, [displaySrc, isCachedThumb]);
 
   useEffect(() => {
     if (thumbWidth && thumbHeight) {
@@ -165,7 +176,10 @@ export const MediaCard: React.FC<MediaCardProps> = memo(({
   );
 
   const onImgError = useCallback(() => {
-    if (!handleThumbError()) {
+    if (handleThumbError()) {
+      setIsImgLoaded(false);
+      setIsInstantImg(false);
+    } else {
       setImgError(true);
     }
   }, [handleThumbError]);
@@ -215,7 +229,7 @@ export const MediaCard: React.FC<MediaCardProps> = memo(({
                 src={displaySrc}
                 alt={item.name}
                 decoding="async"
-                className={`compact-list-img ${isImgLoaded ? 'loaded' : ''}`}
+                className={`compact-list-img ${imgStateClass}`}
                 onError={onImgError}
                 onLoad={handleImageLoad}
               />
@@ -274,13 +288,13 @@ export const MediaCard: React.FC<MediaCardProps> = memo(({
         </div>
 
         <div className="card-actions-overlay tile-actions" onClick={(e) => e.stopPropagation()}>
-          <button className="card-action-btn" onClick={copyFullPath} title={`Copy full path (${item.path})`}>
+          <button type="button" className="card-action-btn" onClick={copyFullPath} title={`Copy full path (${item.path})`} aria-label={`Copy full path for ${item.name}`}>
             <Copy size={12} />
           </button>
-          <button className="card-action-btn" onClick={openInEditor} title="Open in editor">
+          <button type="button" className="card-action-btn" onClick={openInEditor} title="Open in editor" aria-label={`Open ${item.name} in editor`}>
             <ExternalLink size={12} />
           </button>
-          <button className="card-action-btn" onClick={revealInOS} title="Reveal in File Explorer">
+          <button type="button" className="card-action-btn" onClick={revealInOS} title="Reveal in File Explorer" aria-label={`Reveal ${item.name} in File Explorer`}>
             <FolderOpen size={12} />
           </button>
         </div>
@@ -336,13 +350,13 @@ export const MediaCard: React.FC<MediaCardProps> = memo(({
         <div className="content-size-col">{item.formattedSize}</div>
 
         <div className="content-actions" onClick={(e) => e.stopPropagation()}>
-          <button className="btn-icon" onClick={copyFullPath} title={`Copy full path (${item.path})`} style={{ width: 26, height: 26, padding: 4 }}>
+          <button type="button" className="btn-icon" onClick={copyFullPath} title={`Copy full path (${item.path})`} aria-label={`Copy full path for ${item.name}`} style={{ width: 26, height: 26, padding: 4 }}>
             <Copy size={12} />
           </button>
-          <button className="btn-icon" onClick={openInEditor} title="Open in editor" style={{ width: 26, height: 26, padding: 4 }}>
+          <button type="button" className="btn-icon" onClick={openInEditor} title="Open in editor" aria-label={`Open ${item.name} in editor`} style={{ width: 26, height: 26, padding: 4 }}>
             <ExternalLink size={12} />
           </button>
-          <button className="btn-icon" onClick={revealInOS} title="Reveal in File Explorer" style={{ width: 26, height: 26, padding: 4 }}>
+          <button type="button" className="btn-icon" onClick={revealInOS} title="Reveal in File Explorer" aria-label={`Reveal ${item.name} in File Explorer`} style={{ width: 26, height: 26, padding: 4 }}>
             <FolderOpen size={12} />
           </button>
         </div>
@@ -365,23 +379,29 @@ export const MediaCard: React.FC<MediaCardProps> = memo(({
       {!isSmallCard && (
         <div className="card-actions-overlay" onClick={(e) => e.stopPropagation()}>
           <button
+            type="button"
             className="card-action-btn"
             onClick={copyFullPath}
             title={`Copy full path (${item.path})`}
+            aria-label={`Copy full path for ${item.name}`}
           >
             <Copy size={12} />
           </button>
           <button
+            type="button"
             className="card-action-btn"
             onClick={openInEditor}
             title="Open in editor"
+            aria-label={`Open ${item.name} in editor`}
           >
             <ExternalLink size={12} />
           </button>
           <button
+            type="button"
             className="card-action-btn"
             onClick={revealInOS}
             title="Reveal in File Explorer"
+            aria-label={`Reveal ${item.name} in File Explorer`}
           >
             <FolderOpen size={12} />
           </button>
@@ -441,7 +461,7 @@ export const MediaCard: React.FC<MediaCardProps> = memo(({
               onEnded={() => setIsPlayingAudio(false)}
               onLoadedMetadata={(e) => {
                 const dur = e.currentTarget.duration;
-                if (dur) {
+                if (Number.isFinite(dur) && dur > 0) {
                   const m = Math.floor(dur / 60);
                   const s = Math.floor(dur % 60);
                   setAudioDuration(`${m}:${s < 10 ? '0' : ''}${s}`);
@@ -456,9 +476,11 @@ export const MediaCard: React.FC<MediaCardProps> = memo(({
               <div className={`wave-bar ${isPlayingAudio ? 'animating' : ''}`} style={{ animationDelay: '0.3s' }} />
             </div>
             <button
+              type="button"
               onClick={toggleAudio}
               className={`audio-play-btn ${isPlayingAudio ? 'playing' : ''}`}
               title={isPlayingAudio ? 'Pause' : 'Play'}
+              aria-label={isPlayingAudio ? `Pause ${item.name}` : `Play ${item.name}`}
             >
               {isPlayingAudio ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
             </button>

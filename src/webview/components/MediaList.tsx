@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useEffect, useRef } from 'react';
+import React, { memo, useCallback, useLayoutEffect, useEffect, useRef, useState } from 'react';
 import {
   ExternalLink,
   Copy,
@@ -19,6 +19,7 @@ import { useThumbnail } from '../hooks/useThumbnail';
 interface MediaListProps {
   items: MediaItem[];
   scrollContainerRef: React.RefObject<HTMLElement | null>;
+  scrollResetKey?: string;
   onOpenLightbox: (item: MediaItem) => void;
 }
 
@@ -51,7 +52,18 @@ const MediaListRow: React.FC<MediaListRowProps> = memo(({
   onCopyPath,
 }) => {
   const { thumbSrc, handleThumbError } = useThumbnail(item, orderIndex, isPriority);
+  const [imgError, setImgError] = useState(false);
   const displaySrc = item.type === 'svg' ? item.webviewUri : thumbSrc;
+
+  useEffect(() => {
+    setImgError(false);
+  }, [item.id]);
+
+  const onImgError = useCallback(() => {
+    if (!handleThumbError()) {
+      setImgError(true);
+    }
+  }, [handleThumbError]);
 
   return (
     <tr
@@ -64,13 +76,13 @@ const MediaListRow: React.FC<MediaListRowProps> = memo(({
       {/* Thumbnail */}
       <td>
         {item.type === 'image' || item.type === 'svg' ? (
-          displaySrc ? (
+          displaySrc && !imgError ? (
             <img
               src={displaySrc}
               alt={item.name}
               className="list-thumb"
               decoding="async"
-              onError={handleThumbError}
+              onError={onImgError}
             />
           ) : (
             <div
@@ -129,37 +141,45 @@ const MediaListRow: React.FC<MediaListRowProps> = memo(({
       <td style={{ textAlign: 'right' }}>
         <div style={{ display: 'inline-flex', gap: 4 }} onClick={(e) => e.stopPropagation()}>
           <button
+            type="button"
             className="btn-icon"
             onClick={() => onCopyPath(item.path)}
             title={`Copy full path (${item.path})`}
+            aria-label={`Copy full path for ${item.name}`}
             style={{ width: 26, height: 26, padding: 4 }}
           >
             <Copy size={12} />
           </button>
           <button
+            type="button"
             className="btn-icon"
             onClick={() =>
               vscode.postMessage({ type: 'openFile', path: item.path })
             }
             title="Open in editor"
+            aria-label={`Open ${item.name} in editor`}
             style={{ width: 26, height: 26, padding: 4 }}
           >
             <ExternalLink size={12} />
           </button>
           <button
+            type="button"
             className="btn-icon"
             onClick={() =>
               vscode.postMessage({ type: 'revealInOS', path: item.path })
             }
             title="Reveal in File Explorer"
+            aria-label={`Reveal ${item.name} in File Explorer`}
             style={{ width: 26, height: 26, padding: 4 }}
           >
             <FolderOpen size={12} />
           </button>
           <button
+            type="button"
             className="btn-icon"
             onClick={() => onOpenLightbox(item)}
             title="Open Inspector"
+            aria-label={`Inspect ${item.name}`}
             style={{ width: 26, height: 26, padding: 4 }}
           >
             <Maximize2 size={12} />
@@ -175,6 +195,7 @@ MediaListRow.displayName = 'MediaListRow';
 export const MediaList: React.FC<MediaListProps> = memo(({
   items,
   scrollContainerRef,
+  scrollResetKey,
   onOpenLightbox,
 }) => {
   const {
@@ -200,15 +221,16 @@ export const MediaList: React.FC<MediaListProps> = memo(({
     });
   }, []);
 
-  const prevItemsRef = useRef<MediaItem[]>(items);
-  useEffect(() => {
-    if (prevItemsRef.current !== items) {
-      prevItemsRef.current = items;
+  const effectiveResetKey = scrollResetKey ?? `${items.length}`;
+  const prevResetKeyRef = useRef<string>(effectiveResetKey);
+  useLayoutEffect(() => {
+    if (prevResetKeyRef.current !== effectiveResetKey) {
+      prevResetKeyRef.current = effectiveResetKey;
       if (scrollContainerRef.current && scrollContainerRef.current.scrollTop !== 0) {
         scrollContainerRef.current.scrollTop = 0;
       }
     }
-  }, [items, scrollContainerRef]);
+  }, [effectiveResetKey, scrollContainerRef]);
 
   const visibleItems = endIndex >= startIndex ? items.slice(startIndex, endIndex + 1) : [];
 

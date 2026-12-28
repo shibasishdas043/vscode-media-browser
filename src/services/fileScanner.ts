@@ -8,6 +8,10 @@ import { ThumbnailCacheService } from './thumbnailCache';
 import { MediaItem, MediaStats, MediaType, SubfolderInfo } from '../types';
 
 const STAT_CONCURRENCY = 48;
+const subfolderCollator = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: 'base',
+});
 
 export interface ScanFolderOptions {
   thumbnailCache?: ThumbnailCacheService;
@@ -23,13 +27,32 @@ interface FileCandidate {
   topLevelSubfolder?: string;
 }
 
-export function calculateStorageRelativePath(
+interface NormalizedWorkspaceRoot {
+  rawLength: number;
+  lowerPrefix: string;
+}
+
+function normalizeWorkspaceRoots(
+  workspaceFolders: readonly { uri: { fsPath: string } }[]
+): NormalizedWorkspaceRoot[] {
+  const roots: NormalizedWorkspaceRoot[] = [];
+  for (const wf of workspaceFolders) {
+    const raw = wf.uri.fsPath.replace(/\\/g, '/').replace(/\/+$/, '');
+    if (!raw) continue;
+    roots.push({
+      rawLength: raw.length,
+      lowerPrefix: raw.toLowerCase() + '/',
+    });
+  }
+  return roots;
+}
+
+function computeRelativePathFast(
   fullPath: string,
   rootFolder: string,
-  storageFolderName: string = 'storage',
-  workspaceFolders?: readonly { uri: { fsPath: string } }[]
+  targetFolder: string,
+  normalizedRoots: NormalizedWorkspaceRoot[]
 ): string {
-  // Normalize Windows backslashes to forward slashes
   const normalizedPath = fullPath.replace(/\\/g, '/');
   const pathParts = normalizedPath.split('/').filter(Boolean);
 
@@ -37,53 +60,66 @@ export function calculateStorageRelativePath(
     return path.basename(fullPath);
   }
 
-  // Directory segments exclude the file name itself
-  const dirParts = pathParts.slice(0, -1);
-  const targetFolder = (storageFolderName || 'storage').trim().toLowerCase();
-
-  // Find if any directory segment matches the storage folder name
-  let storageIndex = dirParts
-    .map((part) => part.toLowerCase())
-    .lastIndexOf(targetFolder);
+  // Search directory segments (excluding filename) from right to left without allocating a mapped array
+  let storageIndex = -1;
+  for (let i = pathParts.length - 2; i >= 0; i--) {
+    if (pathParts[i].toLowerCase() === targetFolder) {
+      storageIndex = i;
+      break;
+    }
+  }
 
   if (storageIndex === -1 && targetFolder !== 'storage') {
-    storageIndex = dirParts
-      .map((part) => part.toLowerCase())
-      .lastIndexOf('storage');
+    for (let i = pathParts.length - 2; i >= 0; i--) {
+      if (pathParts[i].toLowerCase() === 'storage') {
+        storageIndex = i;
+        break;
+      }
+    }
   }
 
   if (storageIndex !== -1) {
-    // Preserve "storage" in the path (e.g. "storage/images/photo.png")
     const relativeParts = pathParts.slice(storageIndex);
-    // Standardize the storage folder segment casing if it was 'storage'
     if (relativeParts[0].toLowerCase() === 'storage') {
       relativeParts[0] = 'storage';
     }
     return relativeParts.join('/');
   }
 
-  // Fallback 1: Resolve relative to VS Code workspace root if available
-  try {
-    const folders = workspaceFolders ?? vscode.workspace.workspaceFolders;
-    if (folders && folders.length > 0) {
-      const normalizedLower = normalizedPath.toLowerCase();
-      for (const wf of folders) {
-        const wfNormalized = wf.uri.fsPath.replace(/\\/g, '/');
-        if (normalizedLower.startsWith(wfNormalized.toLowerCase() + '/')) {
-          const rel = normalizedPath.slice(wfNormalized.length + 1);
-          if (rel) {
-            return rel;
-          }
+  if (normalizedRoots.length > 0) {
+    const normalizedLower = normalizedPath.toLowerCase();
+    for (let i = 0; i < normalizedRoots.length; i++) {
+      const root = normalizedRoots[i];
+      if (normalizedLower.startsWith(root.lowerPrefix)) {
+        const rel = normalizedPath.slice(root.rawLength + 1);
+        if (rel) {
+          return rel;
         }
       }
     }
-  } catch {
-    // Ignore if vscode is not available
   }
 
-  // Fallback 2: Resolve relative to rootFolder
   const rel = path.relative(rootFolder, fullPath).replace(/\\/g, '/');
   return rel || path.basename(fullPath);
+}
+
+export function calculateStorageRelativePath(
+  fullPath: string,
+  rootFolder: string,
+  storageFolderName: string = 'storage',
+  workspaceFolders?: readonly { uri: { fsPath: string } }[]
+): string {
+  const targetFolder = (storageFolderName || 'storage').trim().toLowerCase();
+  let folders = workspaceFolders;
+  if (folders === undefined) {
+    try {
+      folders = vscode.workspace.workspaceFolders;
+    } catch {
+      folders = undefined;
+    }
+  }
+  const normalizedRoots = folders && folders.length > 0 ? normalizeWorkspaceRoots(folders) : [];
+  return computeRelativePathFast(fullPath, rootFolder, targetFolder, normalizedRoots);
 }
 
 async function runWithConcurrency<T>(
@@ -198,7 +234,32 @@ export async function scanFolder(
     }
   }
 
+  const targetFolder = (storageFolderName || 'storage').trim().toLowerCase();
+  const normalizedRoots =
+    workspaceFolders.length > 0 ? normalizeWorkspaceRoots(workspaceFolders) : [];
+
   await walk(rootFolder, 0);
+
+  if (signal?.aborted) {
+    return {
+      items: [],
+      subfolders: [],
+      stats: {
+        totalCount: 0,
+        totalSize: 0,
+        formattedTotalSize: '0 B',
+        countsByType: {
+          image: 0,
+          video: 0,
+          audio: 0,
+          svg: 0,
+          font: 0,
+          '3d': 0,
+          other: 0,
+        },
+      },
+    };
+  }
 
   const items: MediaItem[] = [];
   let processed = 0;
@@ -209,11 +270,11 @@ export async function scanFolder(
       if (signal?.aborted) return;
 
       const ext = getNormalizedExtension(cand.name);
-      const relativePath = calculateStorageRelativePath(
+      const relativePath = computeRelativePathFast(
         cand.fullPath,
         rootFolder,
-        storageFolderName,
-        workspaceFolders
+        targetFolder,
+        normalizedRoots
       );
       const fileUri = vscode.Uri.file(cand.fullPath);
       const webviewUri = webview.asWebviewUri(fileUri).toString();
@@ -260,7 +321,7 @@ export async function scanFolder(
       }
 
       processed++;
-      if (options?.onProgress && processed % 250 === 0) {
+      if (!signal?.aborted && options?.onProgress && processed % 250 === 0) {
         options.onProgress(processed);
       }
     } catch (e) {
@@ -292,11 +353,17 @@ export async function scanFolder(
     countsByType,
   };
 
-  const subfolders: SubfolderInfo[] = Array.from(subfolderMap.entries()).map(([dirPath, count]) => ({
-    name: path.basename(dirPath),
-    path: dirPath,
-    mediaCount: count,
-  }));
+  const subfolders: SubfolderInfo[] = Array.from(subfolderMap.entries())
+    .map(([dirPath, count]) => ({
+      name: path.basename(dirPath),
+      path: dirPath,
+      mediaCount: count,
+    }))
+    .sort(
+      (a, b) =>
+        subfolderCollator.compare(a.name, b.name) ||
+        (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
+    );
 
   return { items, subfolders, stats };
 }
@@ -314,7 +381,11 @@ export async function getDirectSubfolders(parentPath: string): Promise<Subfolder
         });
       }
     }
-    return result;
+    return result.sort(
+      (a, b) =>
+        subfolderCollator.compare(a.name, b.name) ||
+        (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
+    );
   } catch (err) {
     console.error(`Failed to list subfolders in ${parentPath}`, err);
     return [];

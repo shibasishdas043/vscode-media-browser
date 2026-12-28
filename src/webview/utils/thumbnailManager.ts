@@ -8,7 +8,8 @@ const SMALL_RASTER_BYPASS_BYTES = 64 * 1024; // 64 KB
 const ANIMATED_BYPASS_BYTES = 512 * 1024; // 512 KB for GIF/APNG
 const WORKER_HANDSHAKE_TIMEOUT_MS = 600;
 const JOB_TIMEOUT_MS = 10000;
-const HEAD_OF_LINE_MAX_HOLD_MS = 2500;
+const HEAD_OF_LINE_MAX_HOLD_MS = 350;
+const MAX_CONSECUTIVE_FETCH_ERRORS = 3;
 
 export interface ResolvedThumbnail {
   src: string;
@@ -34,17 +35,22 @@ interface PendingJob {
   state: JobState;
   listeners: Set<(res: ResolvedThumbnail) => void>;
   abortController?: AbortController;
-  assignedSlot?: number;
+  assignedSlot?: WorkerSlot;
+  dispatchId?: string;
+  sentToWorker?: boolean;
   timeoutId?: number;
+  readyAt?: number;
   readyWidth?: number;
   readyHeight?: number;
   readyWebpBuffer?: ArrayBuffer;
+  readyWebpBase64?: string;
   readyFallback?: boolean;
 }
 
 interface WorkerSlot {
   worker: Worker;
-  busyJobId: string | null;
+  busyDispatchId: string | null;
+  dead: boolean;
 }
 
 /**
@@ -96,6 +102,7 @@ class ThumbnailManager {
   private readonly _l1Cache = new Map<string, L1Entry>();
   private readonly _pendingQueue: PendingJob[] = [];
   private readonly _activeJobs = new Map<string, PendingJob>();
+  private readonly _dispatchMap = new Map<string, PendingJob>();
   private readonly _fallbackResolvers = new Map<
     string,
     (data: { mimeType: string; base64?: string; error?: string }) => void
@@ -107,8 +114,32 @@ class ThumbnailManager {
   private _workers: WorkerSlot[] = [];
   private _activeMainThreadJobs = 0;
   private _fallbackReqSeq = 0;
+  private _dispatchSeq = 0;
+  private _readyJobCount = 0;
+  private _pumpScheduled = false;
+  private _waitingForWorkers = false;
   private _mainThreadFetchFailed = false;
+  private _mainThreadFetchSucceeded = false;
+  private _consecutiveFetchErrors = 0;
   private _holTimer: number | undefined;
+  private _holDeadlineMs = 0;
+
+  private _disableWorkers(): void {
+    this._workersDisabled = true;
+    for (const slot of this._workers) {
+      slot.dead = true;
+      try {
+        slot.worker.terminate();
+      } catch {
+        // ignore
+      }
+    }
+    this._workers = [];
+    if (this._workerBlobUrl) {
+      URL.revokeObjectURL(this._workerBlobUrl);
+      this._workerBlobUrl = null;
+    }
+  }
 
   private async _ensureWorkers(): Promise<void> {
     if (this._workersDisabled || this._workers.length > 0) return;
@@ -123,41 +154,52 @@ class ThumbnailManager {
           typeof Worker === 'undefined' ||
           typeof OffscreenCanvas === 'undefined'
         ) {
-          this._workersDisabled = true;
+          this._disableWorkers();
           return;
         }
 
         const resp = await fetch(workerUri);
         if (!resp.ok) {
-          this._workersDisabled = true;
+          this._disableWorkers();
           return;
         }
         const scriptText = await resp.text();
         const blob = new Blob([scriptText], { type: 'application/javascript' });
         this._workerBlobUrl = URL.createObjectURL(blob);
 
-        const verifiedFirst = await this._spawnAndVerifyWorker(0);
+        const verifiedFirst = await this._spawnAndVerifyWorker();
         if (!verifiedFirst) {
-          this._workersDisabled = true;
+          this._disableWorkers();
           return;
         }
         this._workers.push(verifiedFirst);
 
+        // Spawn remaining worker slots in parallel after verifying worker support
+        const extraPromises: Promise<WorkerSlot | null>[] = [];
         for (let i = 1; i < WORKER_POOL_SIZE; i++) {
-          const slot = await this._spawnAndVerifyWorker(i);
-          if (slot) {
+          extraPromises.push(this._spawnAndVerifyWorker());
+        }
+        const extras = await Promise.all(extraPromises);
+        for (const slot of extras) {
+          if (slot && !this._workersDisabled) {
             this._workers.push(slot);
+          } else if (slot) {
+            try {
+              slot.worker.terminate();
+            } catch {
+              // ignore
+            }
           }
         }
       } catch {
-        this._workersDisabled = true;
+        this._disableWorkers();
       }
     })();
 
     return this._workerInitPromise;
   }
 
-  private _spawnAndVerifyWorker(slotIdx: number): Promise<WorkerSlot | null> {
+  private _spawnAndVerifyWorker(): Promise<WorkerSlot | null> {
     return new Promise((resolve) => {
       if (!this._workerBlobUrl) {
         resolve(null);
@@ -172,6 +214,8 @@ class ThumbnailManager {
         resolve(null);
         return;
       }
+
+      let slot: WorkerSlot | null = null;
 
       const timer = window.setTimeout(() => {
         if (!settled) {
@@ -195,8 +239,8 @@ class ThumbnailManager {
             // ignore
           }
           resolve(null);
-        } else {
-          this._onWorkerError(slotIdx);
+        } else if (slot) {
+          this._onWorkerError(slot);
         }
       };
 
@@ -204,13 +248,14 @@ class ThumbnailManager {
         if (!settled && ev.data?.type === 'ready') {
           settled = true;
           clearTimeout(timer);
-          const slot: WorkerSlot = { worker, busyJobId: null };
-          worker.onmessage = (msgEv) => this._onWorkerMessage(slotIdx, msgEv.data);
-          resolve(slot);
+          slot = { worker, busyDispatchId: null, dead: false };
+          const activeSlot = slot;
+          worker.onmessage = (msgEv) => this._onWorkerMessage(activeSlot, msgEv.data);
+          resolve(activeSlot);
           return;
         }
-        if (settled) {
-          this._onWorkerMessage(slotIdx, ev.data);
+        if (settled && slot) {
+          this._onWorkerMessage(slot, ev.data);
         }
       };
 
@@ -310,7 +355,7 @@ class ThumbnailManager {
     }
 
     job.listeners.add(onResolved);
-    void this._pumpQueue();
+    this._schedulePump();
 
     let released = false;
     return () => {
@@ -335,9 +380,10 @@ class ThumbnailManager {
     const job = this._activeJobs.get(itemId);
     if (!job || job.state === 'cancelled' || job.state === 'done') return;
     if (job.orderIndex === orderIndex && job.isPriority === isPriority) return;
+    const demotedFromPriority = job.isPriority && !isPriority;
     job.orderIndex = orderIndex;
     job.isPriority = isPriority;
-    if (job.state === 'ready') {
+    if ((job.state === 'ready' || demotedFromPriority) && this._readyJobCount > 0) {
       this._flushOrderedCommits();
     }
   }
@@ -378,10 +424,24 @@ class ThumbnailManager {
       clearTimeout(this._holTimer);
       this._holTimer = undefined;
     }
+    this._holDeadlineMs = 0;
+    // Zero ready count before cancelling so _cancelJob never triggers _flushOrderedCommits
+    // and wastes blob URLs/IPC messages for the discarded folder.
+    this._readyJobCount = 0;
+
     for (const job of Array.from(this._activeJobs.values())) {
       this._cancelJob(job);
     }
     this._pendingQueue.length = 0;
+    this._dispatchMap.clear();
+    this._readyJobCount = 0;
+
+    // Resolve any pending fallback requests immediately so timers/closures release
+    for (const [, resolver] of this._fallbackResolvers.entries()) {
+      resolver({ mimeType: 'application/octet-stream', error: 'Cancelled' });
+    }
+    this._fallbackResolvers.clear();
+
     for (const entry of this._l1Cache.values()) {
       URL.revokeObjectURL(entry.objectUrl);
     }
@@ -417,29 +477,46 @@ class ThumbnailManager {
     }
   }
 
+  private _removeFromQueue(job: PendingJob): void {
+    const queueIdx = this._pendingQueue.indexOf(job);
+    if (queueIdx !== -1) {
+      const last = this._pendingQueue.pop()!;
+      if (queueIdx < this._pendingQueue.length) {
+        this._pendingQueue[queueIdx] = last;
+      }
+    }
+  }
+
   private _cancelJob(job: PendingJob): void {
+    const wasReady = job.state === 'ready';
     job.state = 'cancelled';
+    if (wasReady && this._readyJobCount > 0) {
+      this._readyJobCount--;
+    }
     this._clearJobTimer(job);
     job.abortController?.abort();
     job.readyWebpBuffer = undefined;
+    job.readyWebpBase64 = undefined;
     this._activeJobs.delete(job.jobId);
+    this._removeFromQueue(job);
 
-    const queueIdx = this._pendingQueue.indexOf(job);
-    if (queueIdx !== -1) {
-      this._pendingQueue.splice(queueIdx, 1);
+    if (job.dispatchId) {
+      this._dispatchMap.delete(job.dispatchId);
     }
 
-    if (typeof job.assignedSlot === 'number') {
-      const slot = this._workers[job.assignedSlot];
-      if (slot && slot.busyJobId === job.jobId) {
-        slot.worker.postMessage({ type: 'abort', jobId: job.jobId });
-        slot.busyJobId = null;
-        void this._pumpQueue();
+    const slot = job.assignedSlot;
+    if (slot && !slot.dead && job.dispatchId && slot.busyDispatchId === job.dispatchId) {
+      if (job.sentToWorker) {
+        slot.worker.postMessage({ type: 'abort', jobId: job.dispatchId });
       }
+      slot.busyDispatchId = null;
+      this._schedulePump();
     }
 
-    // Releasing an off-screen job may unblock subsequent ready jobs waiting in order
-    this._flushOrderedCommits();
+    // Only check ordered commits if at least one decoded thumbnail is waiting behind blockers
+    if (this._readyJobCount > 0) {
+      this._flushOrderedCommits();
+    }
   }
 
   private _popNextJob(): PendingJob | undefined {
@@ -458,7 +535,10 @@ class ThumbnailManager {
     }
 
     if (bestIdx !== -1) {
-      this._pendingQueue.splice(bestIdx, 1);
+      const last = this._pendingQueue.pop()!;
+      if (bestIdx < this._pendingQueue.length) {
+        this._pendingQueue[bestIdx] = last;
+      }
     }
     return bestJob;
   }
@@ -481,6 +561,8 @@ class ThumbnailManager {
         const res = await fetch(job.item.webviewUri, { signal: controller.signal });
         if (res.ok) {
           const buffer = await res.arrayBuffer();
+          this._mainThreadFetchSucceeded = true;
+          this._consecutiveFetchErrors = 0;
           return { buffer, mimeType: job.item.mimeType };
         }
       } catch (err: any) {
@@ -490,7 +572,17 @@ class ThumbnailManager {
         if (err?.name === 'AbortError' && !timedOut) {
           return null;
         }
-        this._mainThreadFetchFailed = true;
+        // Only disable main-thread fetch on genuine non-timeout capability errors,
+        // never because a single huge file timed out.
+        if (!timedOut) {
+          this._consecutiveFetchErrors++;
+          if (
+            !this._mainThreadFetchSucceeded ||
+            this._consecutiveFetchErrors >= MAX_CONSECUTIVE_FETCH_ERRORS
+          ) {
+            this._mainThreadFetchFailed = true;
+          }
+        }
       } finally {
         if (fetchTimer !== undefined) {
           clearTimeout(fetchTimer);
@@ -528,8 +620,28 @@ class ThumbnailManager {
     };
   }
 
-  private async _pumpQueue(): Promise<void> {
-    await this._ensureWorkers();
+  private _schedulePump(): void {
+    if (this._pumpScheduled) return;
+    this._pumpScheduled = true;
+    queueMicrotask(() => {
+      this._pumpScheduled = false;
+      this._pumpQueue();
+    });
+  }
+
+  private _pumpQueue(): void {
+    if (this._pendingQueue.length === 0) return;
+
+    if (!this._workersDisabled && this._workers.length === 0) {
+      if (!this._waitingForWorkers) {
+        this._waitingForWorkers = true;
+        void this._ensureWorkers().then(() => {
+          this._waitingForWorkers = false;
+          this._pumpQueue();
+        });
+      }
+      return;
+    }
 
     if (this._workersDisabled || this._workers.length === 0) {
       while (this._activeMainThreadJobs < 2) {
@@ -539,7 +651,7 @@ class ThumbnailManager {
         this._activeMainThreadJobs++;
         void this._processOnMainThread(job).finally(() => {
           this._activeMainThreadJobs--;
-          void this._pumpQueue();
+          this._schedulePump();
         });
       }
       return;
@@ -547,61 +659,84 @@ class ThumbnailManager {
 
     for (let i = 0; i < this._workers.length; i++) {
       const slot = this._workers[i];
-      if (slot.busyJobId !== null) continue;
+      if (slot.dead || slot.busyDispatchId !== null) continue;
 
       const nextJob = this._popNextJob();
       if (!nextJob) break;
 
+      const dispatchId = `d-${++this._dispatchSeq}`;
       nextJob.state = 'in_flight';
-      slot.busyJobId = nextJob.jobId;
-      nextJob.assignedSlot = i;
+      nextJob.assignedSlot = slot;
+      nextJob.dispatchId = dispatchId;
+      nextJob.sentToWorker = false;
+      slot.busyDispatchId = dispatchId;
+      this._dispatchMap.set(dispatchId, nextJob);
+
       nextJob.timeoutId = window.setTimeout(() => {
-        if (nextJob.state === 'in_flight') {
-          if (slot.busyJobId === nextJob.jobId) {
-            slot.worker.postMessage({ type: 'abort', jobId: nextJob.jobId });
-            slot.busyJobId = null;
+        if (nextJob.state === 'in_flight' && nextJob.dispatchId === dispatchId) {
+          this._dispatchMap.delete(dispatchId);
+          if (!slot.dead && slot.busyDispatchId === dispatchId) {
+            if (nextJob.sentToWorker) {
+              slot.worker.postMessage({ type: 'abort', jobId: dispatchId });
+            }
+            slot.busyDispatchId = null;
           }
           this._markJobReadyFallback(nextJob);
-          void this._pumpQueue();
+          this._schedulePump();
         }
       }, JOB_TIMEOUT_MS);
 
-      void this._dispatchToWorker(i, slot, nextJob);
+      void this._dispatchToWorker(slot, nextJob, dispatchId);
     }
   }
 
   private async _dispatchToWorker(
-    slotIdx: number,
     slot: WorkerSlot,
-    job: PendingJob
+    job: PendingJob,
+    dispatchId: string
   ): Promise<void> {
     const fetched = await this._fetchImageBuffer(job);
-    if (job.state === 'cancelled' || job.listeners.size === 0) {
+    if (job.state === 'cancelled' || job.listeners.size === 0 || job.dispatchId !== dispatchId) {
       this._clearJobTimer(job);
-      if (slot.busyJobId === job.jobId) {
-        slot.busyJobId = null;
+      this._dispatchMap.delete(dispatchId);
+      if (!slot.dead && slot.busyDispatchId === dispatchId) {
+        slot.busyDispatchId = null;
       }
-      this._activeJobs.delete(job.jobId);
-      this._flushOrderedCommits();
-      void this._pumpQueue();
+      if (this._activeJobs.get(job.jobId) === job) {
+        this._activeJobs.delete(job.jobId);
+      }
+      if (this._readyJobCount > 0) {
+        this._flushOrderedCommits();
+      }
+      this._schedulePump();
+      return;
+    }
+
+    if (slot.dead) {
+      this._clearJobTimer(job);
+      this._dispatchMap.delete(dispatchId);
+      this._markJobReadyFallback(job);
+      this._schedulePump();
       return;
     }
 
     if (!fetched) {
       this._clearJobTimer(job);
-      if (slot.busyJobId === job.jobId) {
-        slot.busyJobId = null;
+      this._dispatchMap.delete(dispatchId);
+      if (slot.busyDispatchId === dispatchId) {
+        slot.busyDispatchId = null;
       }
       this._markJobReadyFallback(job);
-      void this._pumpQueue();
+      this._schedulePump();
       return;
     }
 
     try {
+      job.sentToWorker = true;
       slot.worker.postMessage(
         {
           type: 'process',
-          jobId: job.jobId,
+          jobId: dispatchId,
           buffer: fetched.buffer,
           mimeType: fetched.mimeType,
           maxDim: THUMB_MAX_DIM,
@@ -609,7 +744,7 @@ class ThumbnailManager {
         [fetched.buffer]
       );
     } catch {
-      this._onWorkerError(slotIdx);
+      this._onWorkerError(slot);
     }
   }
 
@@ -671,66 +806,107 @@ class ThumbnailManager {
     job: PendingJob,
     width: number,
     height: number,
-    webpBuffer: ArrayBuffer
+    webpBuffer: ArrayBuffer,
+    webpBase64?: string
   ): void {
     this._clearJobTimer(job);
-    if (job.state === 'cancelled') return;
+    if (job.state === 'cancelled' || job.state === 'done') return;
+    if (job.state !== 'ready') {
+      this._readyJobCount++;
+    }
     job.state = 'ready';
+    job.readyAt = performance.now();
     job.readyWidth = width;
     job.readyHeight = height;
     job.readyWebpBuffer = webpBuffer;
+    job.readyWebpBase64 = webpBase64;
     job.readyFallback = false;
     this._flushOrderedCommits();
   }
 
   private _markJobReadyFallback(job: PendingJob): void {
     this._clearJobTimer(job);
-    if (job.state === 'cancelled') return;
+    if (job.state === 'cancelled' || job.state === 'done') return;
+    if (job.state !== 'ready') {
+      this._readyJobCount++;
+    }
     job.state = 'ready';
+    job.readyAt = performance.now();
     job.readyFallback = true;
     this._flushOrderedCommits();
   }
 
   /**
    * Flushes decoded thumbnails strictly in visual order (priority tier, then orderIndex ascending)
-   * so cards reveal top-left to bottom-right sequentially rather than popping in randomly.
+   * so cards reveal top-left to bottom-right sequentially without starving ready cards behind a
+   * single slow/huge image.
    */
   private _flushOrderedCommits(forceAllReady = false): void {
-    if (this._holTimer !== undefined) {
-      clearTimeout(this._holTimer);
-      this._holTimer = undefined;
+    if (this._readyJobCount <= 0) {
+      if (this._holTimer !== undefined) {
+        clearTimeout(this._holTimer);
+        this._holTimer = undefined;
+        this._holDeadlineMs = 0;
+      }
+      return;
     }
 
     const active = Array.from(this._activeJobs.values())
       .filter((j) => j.state !== 'done' && j.state !== 'cancelled')
       .sort(compareThumbnailJobs);
 
+    const now = performance.now();
     let blockedByEarlier = false;
-    let hasReadyBehindBlocker = false;
+    let earliestBlockedReadyAt = Infinity;
 
     for (const job of active) {
       if (job.state === 'ready') {
-        if (!blockedByEarlier || forceAllReady) {
+        const waitedMs = now - (job.readyAt ?? now);
+        if (!blockedByEarlier || forceAllReady || waitedMs >= HEAD_OF_LINE_MAX_HOLD_MS) {
           this._commitJob(job);
         } else {
-          hasReadyBehindBlocker = true;
+          const readyAt = job.readyAt ?? now;
+          if (readyAt < earliestBlockedReadyAt) {
+            earliestBlockedReadyAt = readyAt;
+          }
         }
       } else {
         blockedByEarlier = true;
       }
     }
 
-    if (hasReadyBehindBlocker && !forceAllReady) {
-      this._holTimer = window.setTimeout(() => {
-        this._holTimer = undefined;
-        this._flushOrderedCommits(true);
-      }, HEAD_OF_LINE_MAX_HOLD_MS);
+    if (earliestBlockedReadyAt < Infinity) {
+      const targetDeadline = earliestBlockedReadyAt + HEAD_OF_LINE_MAX_HOLD_MS;
+      // Preserve existing earlier deadline instead of starving ready cards on new completions/cancels
+      if (this._holTimer === undefined || targetDeadline < this._holDeadlineMs) {
+        if (this._holTimer !== undefined) {
+          clearTimeout(this._holTimer);
+        }
+        this._holDeadlineMs = targetDeadline;
+        const delay = Math.max(0, Math.round(targetDeadline - performance.now()));
+        this._holTimer = window.setTimeout(() => {
+          this._holTimer = undefined;
+          this._holDeadlineMs = 0;
+          this._flushOrderedCommits(false);
+        }, delay);
+      }
+    } else if (this._holTimer !== undefined) {
+      clearTimeout(this._holTimer);
+      this._holTimer = undefined;
+      this._holDeadlineMs = 0;
     }
   }
 
   private _commitJob(job: PendingJob): void {
+    const wasReady = job.state === 'ready';
     job.state = 'done';
+    if (wasReady && this._readyJobCount > 0) {
+      this._readyJobCount--;
+    }
     this._activeJobs.delete(job.jobId);
+    if (job.dispatchId) {
+      this._dispatchMap.delete(job.dispatchId);
+    }
 
     if (job.readyFallback || !job.readyWebpBuffer || !job.readyWidth || !job.readyHeight) {
       const resolved: ResolvedThumbnail = {
@@ -746,13 +922,20 @@ class ThumbnailManager {
     }
 
     const webpBuffer = job.readyWebpBuffer;
+    const preEncodedBase64 = job.readyWebpBase64;
     const width = job.readyWidth;
     const height = job.readyHeight;
     job.readyWebpBuffer = undefined;
+    job.readyWebpBase64 = undefined;
 
     const blob = new Blob([webpBuffer], { type: 'image/webp' });
     const objectUrl = URL.createObjectURL(blob);
-    const bytes = new Uint8Array(webpBuffer);
+
+    const existing = this._l1Cache.get(job.item.id);
+    if (existing) {
+      URL.revokeObjectURL(existing.objectUrl);
+      this._l1Cache.delete(job.item.id);
+    }
 
     const entry: L1Entry = {
       objectUrl,
@@ -781,24 +964,32 @@ class ThumbnailManager {
       mtime: job.item.mtime,
       width,
       height,
-      webpBase64: uint8ToBase64(bytes),
+      webpBase64: preEncodedBase64 ?? uint8ToBase64(new Uint8Array(webpBuffer)),
     });
   }
 
-  private _onWorkerMessage(workerIdx: number, data: any): void {
-    const slot = this._workers[workerIdx];
+  private _onWorkerMessage(slot: WorkerSlot, data: any): void {
     if (!data || !data.jobId) return;
+    const dispatchId = String(data.jobId);
 
-    if (slot && slot.busyJobId === data.jobId) {
-      slot.busyJobId = null;
+    if (slot.busyDispatchId === dispatchId) {
+      slot.busyDispatchId = null;
     }
 
-    const job = this._activeJobs.get(data.jobId);
+    const job = this._dispatchMap.get(dispatchId);
+    this._dispatchMap.delete(dispatchId);
+
     if (!job || job.state === 'cancelled' || job.listeners.size === 0) {
-      if (job) this._clearJobTimer(job);
-      this._activeJobs.delete(data.jobId);
-      this._flushOrderedCommits();
-      void this._pumpQueue();
+      if (job) {
+        this._clearJobTimer(job);
+        if (this._activeJobs.get(job.jobId) === job) {
+          this._activeJobs.delete(job.jobId);
+        }
+      }
+      if (this._readyJobCount > 0) {
+        this._flushOrderedCommits();
+      }
+      this._schedulePump();
       return;
     }
 
@@ -807,27 +998,45 @@ class ThumbnailManager {
         job,
         data.width,
         data.height,
-        data.webpBuffer as ArrayBuffer
+        data.webpBuffer as ArrayBuffer,
+        typeof data.webpBase64 === 'string' ? data.webpBase64 : undefined
       );
     } else {
       this._markJobReadyFallback(job);
     }
 
-    void this._pumpQueue();
+    this._schedulePump();
   }
 
-  private _onWorkerError(workerIdx: number): void {
-    const slot = this._workers[workerIdx];
-    if (!slot) return;
-    const failedJobId = slot.busyJobId;
-    slot.busyJobId = null;
-    if (failedJobId) {
-      const job = this._activeJobs.get(failedJobId);
+  private _onWorkerError(slot: WorkerSlot): void {
+    if (slot.dead) return;
+    slot.dead = true;
+    const failedDispatchId = slot.busyDispatchId;
+    slot.busyDispatchId = null;
+
+    try {
+      slot.worker.terminate();
+    } catch {
+      // ignore
+    }
+
+    const idx = this._workers.indexOf(slot);
+    if (idx !== -1) {
+      this._workers.splice(idx, 1);
+    }
+
+    if (failedDispatchId) {
+      const job = this._dispatchMap.get(failedDispatchId);
+      this._dispatchMap.delete(failedDispatchId);
       if (job) {
         this._markJobReadyFallback(job);
       }
     }
-    void this._pumpQueue();
+
+    if (this._workers.length === 0) {
+      this._disableWorkers();
+    }
+    this._schedulePump();
   }
 }
 

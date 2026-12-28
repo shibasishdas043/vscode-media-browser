@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, RefObject } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, RefObject } from 'react';
 
 export interface GridMetrics {
   columns: number;
@@ -153,7 +153,7 @@ export function useVirtualGrid(
   const [viewportHeight, setViewportHeight] = useState<number>(700);
   const [scrollTop, setScrollTop] = useState<number>(0);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const measureEl = widthMeasureRef.current;
     const scrollEl = scrollContainerRef.current;
     if (!measureEl && !scrollEl) return;
@@ -189,17 +189,18 @@ export function useVirtualGrid(
     singleColumn
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const scrollEl = scrollContainerRef.current;
     if (!scrollEl) return;
 
     let rafId = 0;
+    const safePitch = Math.max(1, metrics.rowPitch);
     const syncScroll = () => {
       rafId = 0;
       const nextTop = scrollEl.scrollTop;
       setScrollTop((prev) => {
-        const prevRow = Math.floor(prev / metrics.rowPitch);
-        const nextRow = Math.floor(nextTop / metrics.rowPitch);
+        const prevRow = Math.floor(prev / safePitch);
+        const nextRow = Math.floor(nextTop / safePitch);
         // Only trigger React state update when crossing a row boundary
         return prevRow === nextRow ? prev : nextTop;
       });
@@ -252,7 +253,7 @@ export function useVirtualList(
   const [viewportHeight, setViewportHeight] = useState<number>(700);
   const [scrollTop, setScrollTop] = useState<number>(0);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const scrollEl = scrollContainerRef.current;
     if (!scrollEl) return;
 
@@ -267,17 +268,18 @@ export function useVirtualList(
     return () => observer.disconnect();
   }, [scrollContainerRef]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const scrollEl = scrollContainerRef.current;
     if (!scrollEl) return;
 
     let rafId = 0;
+    const safeRowHeight = Math.max(1, rowHeight);
     const syncScroll = () => {
       rafId = 0;
       const nextTop = scrollEl.scrollTop;
       setScrollTop((prev) => {
-        const prevIdx = Math.floor(prev / rowHeight);
-        const nextIdx = Math.floor(nextTop / rowHeight);
+        const prevIdx = Math.floor(prev / safeRowHeight);
+        const nextIdx = Math.floor(nextTop / safeRowHeight);
         return prevIdx === nextIdx ? prev : nextTop;
       });
     };

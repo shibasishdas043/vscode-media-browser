@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   ChevronLeft,
@@ -48,6 +48,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
   const [dimensions, setDimensions] = useState<{ w: number; h: number } | null>(null);
   const [copiedAction, setCopiedAction] = useState<string | null>(null);
   const [showSidebar, setShowSidebar] = useState<boolean>(true);
+  const copyTimerRef = useRef<number | null>(null);
 
   // Reset dimensions when item changes (pre-fill from cache if available)
   useEffect(() => {
@@ -56,6 +57,14 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
     );
   }, [item.id, item.width, item.height]);
 
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
   const handleDimensionsLoaded = React.useCallback((w: number, h: number) => {
     setDimensions((prev) => (prev && prev.w === w && prev.h === h ? prev : { w, h }));
   }, []);
@@ -63,8 +72,15 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
   // Global keydown handler for Lightbox
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't trigger if user is typing in textarea or input
-      if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement).tagName)) {
+      if (e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+      }
+      // Don't trigger if user is typing or interacting with form controls
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)
+      ) {
         return;
       }
 
@@ -89,9 +105,18 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
       text,
       message: successMsg,
     });
+    if (copyTimerRef.current !== null) {
+      clearTimeout(copyTimerRef.current);
+    }
     setCopiedAction(actionId);
-    setTimeout(() => setCopiedAction(null), 1800);
+    copyTimerRef.current = window.setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopiedAction(null);
+    }, 1800);
   };
+
+  const escapeHtmlAttr = (val: string): string =>
+    val.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
   const getCleanAspectRatio = (w: number, h: number): string => {
     if (!w || !h) return '';
@@ -136,20 +161,24 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
             {item.extension.replace('.', '') || item.type}
           </span>
           <span className="lightbox-filename" title={item.name}>{item.name}</span>
-          <span className="lightbox-counter-badge">
-            {currentIndex + 1} / {totalItems}
-          </span>
+          {currentIndex >= 0 && totalItems > 0 && (
+            <span className="lightbox-counter-badge">
+              {currentIndex + 1} / {totalItems}
+            </span>
+          )}
         </div>
 
         <div className="lightbox-header-actions">
           <button
+            type="button"
             className={`btn-icon ${showSidebar ? 'active' : ''}`}
             onClick={() => setShowSidebar(!showSidebar)}
             title={showSidebar ? 'Hide Inspector (I)' : 'Show Inspector (I)'}
+            aria-label={showSidebar ? 'Hide inspector' : 'Show inspector'}
           >
             <PanelRight size={15} />
           </button>
-          <button className="btn-icon" onClick={onClose} title="Close Lightbox (Esc)">
+          <button type="button" className="btn-icon" onClick={onClose} title="Close Lightbox (Esc)" aria-label="Close lightbox">
             <X size={15} />
           </button>
         </div>
@@ -161,16 +190,20 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
         {totalItems > 1 && (
           <>
             <button
+              type="button"
               className="lightbox-nav-btn lightbox-prev"
               onClick={onPrev}
               title="Previous Item (Left Arrow)"
+              aria-label="Previous item"
             >
               <ChevronLeft size={20} />
             </button>
             <button
+              type="button"
               className="lightbox-nav-btn lightbox-next"
               onClick={onNext}
               title="Next Item (Right Arrow)"
+              aria-label="Next item"
             >
               <ChevronRight size={20} />
             </button>
@@ -202,6 +235,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
               <Box size={56} color="var(--mb-accent)" />
               <div style={{ fontSize: 15, fontWeight: 500 }}>3D Asset: {item.name}</div>
               <button
+                type="button"
                 className="btn btn-primary"
                 onClick={() => vscode.postMessage({ type: 'openFile', path: item.path })}
               >
@@ -270,9 +304,11 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
                 <span className="meta-prop-label">Path</span>
                 <button
+                  type="button"
                   className="btn-icon-micro"
                   onClick={() => copyText(item.path, 'pathInline', `Copied full path: ${item.path}`)}
                   title={`Copy full path (${item.path})`}
+                  aria-label="Copy full path"
                 >
                   {copiedAction === 'pathInline' ? <Check size={11} color="#34d399" /> : <Copy size={11} />}
                 </button>
@@ -291,6 +327,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
             </div>
             <div className="copy-action-grid">
               <button
+                type="button"
                 className="btn-compact"
                 style={{ gridColumn: '1 / -1' }}
                 onClick={() =>
@@ -305,6 +342,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
               {(item.type === 'image' || item.type === 'svg') ? (
                 <>
                   <button
+                    type="button"
                     className="btn-compact"
                     onClick={() =>
                       copyText(
@@ -319,10 +357,11 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
                   </button>
 
                   <button
+                    type="button"
                     className="btn-compact"
                     onClick={() =>
                       copyText(
-                        `<img src="${item.path.replace(/\\/g, '/')}" alt="${item.name}" />`,
+                        `<img src="${escapeHtmlAttr(item.path.replace(/\\/g, '/'))}" alt="${escapeHtmlAttr(item.name)}" />`,
                         'html',
                         'Copied HTML tag'
                       )
@@ -341,6 +380,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
             <div className="sidebar-section-title">Actions</div>
             <div className="operations-list">
               <button
+                type="button"
                 className="btn-primary-action"
                 onClick={() => vscode.postMessage({ type: 'openFile', path: item.path })}
               >
@@ -349,6 +389,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
               </button>
 
               <button
+                type="button"
                 className="btn-compact"
                 style={{ width: '100%', justifyContent: 'center' }}
                 onClick={() => vscode.postMessage({ type: 'revealInOS', path: item.path })}
@@ -359,10 +400,12 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
               </button>
 
               <button
+                type="button"
                 className="btn-danger-ghost"
                 onClick={() => {
+                  // Keep lightbox open if user cancels the confirmation dialog;
+                  // useLightbox closes automatically when refresh removes the deleted item.
                   vscode.postMessage({ type: 'deleteFile', path: item.path });
-                  onClose();
                 }}
               >
                 <Trash2 size={12} />

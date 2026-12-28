@@ -83,6 +83,7 @@ const {
   getMimeType,
   formatFileSize,
   formatDate,
+  formatDuration,
   scanFolder,
   getDirectSubfolders,
   calculateStorageRelativePath,
@@ -736,6 +737,83 @@ async function run() {
     assert.strictEqual(b2.targetFolder, 'D:\\Wall Upload Playground');
     assert.strictEqual(canGoBack(b2.nextState), false);
     assert.strictEqual(stepFolderHistory(b2.nextState, -1).targetFolder, null);
+  });
+
+  test('formatFileSize and formatDuration handle edge values safely', () => {
+    assert.strictEqual(formatFileSize(-10), '0 B');
+    assert.strictEqual(formatFileSize(NaN), '0 B');
+    assert.strictEqual(formatFileSize(Infinity), '0 B');
+    assert.ok(formatFileSize(1024 ** 6).endsWith('TB'));
+    assert.strictEqual(formatDuration(NaN), '0:00');
+    assert.strictEqual(formatDuration(Infinity), '0:00');
+    assert.strictEqual(formatDuration(-5), '0:00');
+    assert.strictEqual(formatDuration(65), '1:05');
+    assert.strictEqual(formatDate(NaN), '');
+  });
+
+  test('calculateStorageRelativePath handles workspace roots with trailing separator', () => {
+    const res = calculateStorageRelativePath(
+      'D:\\photos\\vacations\\beach.png',
+      'D:\\photos',
+      'storage',
+      [{ uri: { fsPath: 'D:\\' } }]
+    );
+    assert.strictEqual(res, 'photos/vacations/beach.png');
+  });
+
+  await testAsync('ThumbnailCacheService handles concurrent flushIndex and clear during in-flight put', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mb-cache-race-'));
+    try {
+      const cache = new ThumbnailCacheService(tmpDir);
+      await cache.ensureInitialized();
+      const buf = Buffer.from('RIFFwebp');
+      const p1 = cache.put(path.join(tmpDir, 'a.png'), 100, 1000, 100, 100, buf);
+      const p2 = cache.put(path.join(tmpDir, 'b.png'), 200, 2000, 200, 200, buf);
+      await Promise.all([p1, p2]);
+
+      // Concurrent flushes must coalesce without ENOENT on index.json.tmp
+      await Promise.all([cache.flushIndex(), cache.flushIndex(), cache.flushIndex()]);
+      assert.strictEqual(cache.getStats().entryCount, 2);
+
+      // In-flight put started right before clear must not resurrect entry
+      const slowPut = cache.put(path.join(tmpDir, 'c.png'), 300, 3000, 300, 300, buf);
+      await cache.clear();
+      await slowPut;
+      assert.strictEqual(cache.getStats().entryCount, 0);
+      assert.strictEqual(cache.getCached(path.join(tmpDir, 'c.png'), 300, 3000), null);
+      cache.dispose();
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test('shouldHandleWatcherEvent handles ignoredPrefixes with trailing separators', () => {
+    const root = path.join('D:', 'Code', 'project');
+    const cacheDir = path.join('C:', 'Users', 'dev', 'thumb-cache') + path.sep;
+    assert.strictEqual(
+      shouldHandleWatcherEvent(root, path.join(cacheDir, 'abc.webp'), false, [cacheDir]),
+      false
+    );
+  });
+
+  test('getParentFolder stops cleanly at Windows UNC share roots', () => {
+    const { getParentFolder } = loadTsModuleForTest('src/webview/components/SubfolderDrawer.tsx');
+    assert.strictEqual(getParentFolder('\\\\server\\share\\media\\cats'), '\\\\server\\share\\media');
+    assert.strictEqual(getParentFolder('\\\\server\\share\\media'), '\\\\server\\share');
+    assert.strictEqual(getParentFolder('\\\\server\\share'), null);
+    assert.strictEqual(getParentFolder('\\\\server\\share\\'), null);
+  });
+
+  test('shouldBypassThumbnailWorker routes non-raster, tiny, and special formats directly', () => {
+    const { shouldBypassThumbnailWorker } = loadTsModuleForTest('src/webview/utils/thumbnailManager.ts');
+    assert.strictEqual(shouldBypassThumbnailWorker({ type: 'video', extension: '.mp4', size: 1000000 }), true);
+    assert.strictEqual(shouldBypassThumbnailWorker({ type: 'image', extension: '.svg', size: 200000 }), true);
+    assert.strictEqual(shouldBypassThumbnailWorker({ type: 'image', extension: '.ico', size: 200000 }), true);
+    assert.strictEqual(shouldBypassThumbnailWorker({ type: 'image', extension: '.tiff', size: 200000 }), true);
+    assert.strictEqual(shouldBypassThumbnailWorker({ type: 'image', extension: '.png', size: 10000 }), true);
+    assert.strictEqual(shouldBypassThumbnailWorker({ type: 'image', extension: '.png', size: 200000 }), false);
+    assert.strictEqual(shouldBypassThumbnailWorker({ type: 'image', extension: '.gif', size: 200000 }), true);
+    assert.strictEqual(shouldBypassThumbnailWorker({ type: 'image', extension: '.gif', size: 800000 }), false);
   });
 
   console.log('\n----------------------------------------');

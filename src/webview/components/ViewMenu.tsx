@@ -387,11 +387,8 @@ export const ViewMenu: React.FC<ViewMenuProps> = memo(({ viewLayout, onChange })
                   role="menuitemradio"
                   aria-checked={checked}
                   className="view-menu-item"
-                  onPointerMove={(ev) => {
-                    const hoveredBtn = document
-                      .elementFromPoint(ev.clientX, ev.clientY)
-                      ?.closest('button');
-                    if (hoveredBtn === ev.currentTarget) {
+                  onPointerEnter={(ev) => {
+                    if (ev.pointerType === 'mouse' && document.activeElement !== ev.currentTarget) {
                       ev.currentTarget.focus({ preventScroll: true });
                     }
                   }}
@@ -418,11 +415,8 @@ export const ViewMenu: React.FC<ViewMenuProps> = memo(({ viewLayout, onChange })
                   role="menuitemradio"
                   aria-checked={checked}
                   className="view-menu-item"
-                  onPointerMove={(ev) => {
-                    const hoveredBtn = document
-                      .elementFromPoint(ev.clientX, ev.clientY)
-                      ?.closest('button');
-                    if (hoveredBtn === ev.currentTarget) {
+                  onPointerEnter={(ev) => {
+                    if (ev.pointerType === 'mouse' && document.activeElement !== ev.currentTarget) {
                       ev.currentTarget.focus({ preventScroll: true });
                     }
                   }}

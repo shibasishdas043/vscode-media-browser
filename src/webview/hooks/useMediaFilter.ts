@@ -59,6 +59,15 @@ export function sortMediaItems(items: MediaItem[], sortBy: SortOption): MediaIte
   });
 }
 
+interface IndexedMediaItem {
+  item: MediaItem;
+  nameLower: string;
+  relLower: string;
+  size: number;
+  mtime: number;
+  nameRank: number;
+}
+
 export function useMediaFilter(items: MediaItem[], initialSortBy: SortOption = 'name-asc') {
   const [search, setSearch] = useState<string>('');
   const [selectedType, setSelectedType] = useState<MediaType | 'all'>('all');
@@ -67,6 +76,82 @@ export function useMediaFilter(items: MediaItem[], initialSortBy: SortOption = '
 
   // Defer search filter computation so keystrokes remain 100% responsive without jitter
   const deferredSearch = useDeferredValue(search);
+
+  // Precompute lowercased search fields and a single natural-name total-order rank once per scan
+  const indexedItems = useMemo<IndexedMediaItem[]>(() => {
+    const len = items.length;
+    if (len === 0) return [];
+
+    const order = new Array<number>(len);
+    for (let i = 0; i < len; i++) {
+      order[i] = i;
+    }
+    order.sort((ia, ib) => compareByNameAsc(items[ia], items[ib]));
+
+    const ranks = new Int32Array(len);
+    for (let rank = 0; rank < len; rank++) {
+      ranks[order[rank]] = rank;
+    }
+
+    const indexed = new Array<IndexedMediaItem>(len);
+    for (let i = 0; i < len; i++) {
+      const it = items[i];
+      const name = it.name ?? '';
+      const rel = it.relativePath ?? name;
+      indexed[i] = {
+        item: it,
+        nameLower: name.toLowerCase(),
+        relLower: rel.toLowerCase(),
+        size: Number.isFinite(it.size) ? it.size : 0,
+        mtime: Number.isFinite(it.mtime) ? it.mtime : 0,
+        nameRank: ranks[i],
+      };
+    }
+    return indexed;
+  }, [items]);
+
+  // Pre-sort once per (items, sortBy) using O(1) integer nameRank tie-breakers
+  const sortedEntries = useMemo<IndexedMediaItem[]>(() => {
+    const len = indexedItems.length;
+    if (len <= 1) return indexedItems;
+
+    if (sortBy === 'name-asc') {
+      const out = new Array<IndexedMediaItem>(len);
+      for (let i = 0; i < len; i++) {
+        out[indexedItems[i].nameRank] = indexedItems[i];
+      }
+      return out;
+    }
+
+    if (sortBy === 'name-desc') {
+      const out = new Array<IndexedMediaItem>(len);
+      for (let i = 0; i < len; i++) {
+        out[len - 1 - indexedItems[i].nameRank] = indexedItems[i];
+      }
+      return out;
+    }
+
+    return [...indexedItems].sort((a, b) => {
+      switch (sortBy) {
+        case 'size-desc':
+          return b.size - a.size || a.nameRank - b.nameRank;
+        case 'size-asc':
+          return a.size - b.size || a.nameRank - b.nameRank;
+        case 'date-desc':
+          return b.mtime - a.mtime || a.nameRank - b.nameRank;
+        case 'date-asc':
+          return a.mtime - b.mtime || a.nameRank - b.nameRank;
+        case 'type':
+          return (
+            nameCollator.compare(a.item.type ?? '', b.item.type ?? '') ||
+            nameCollator.compare(a.item.extension ?? '', b.item.extension ?? '') ||
+            a.nameRank - b.nameRank
+          );
+        default:
+          return a.nameRank - b.nameRank;
+      }
+    });
+  }, [indexedItems, sortBy]);
 
   // Compute available extension chips with counts
   const availableExts = useMemo(() => {
@@ -80,31 +165,26 @@ export function useMediaFilter(items: MediaItem[], initialSortBy: SortOption = '
       .sort((a, b) => b.count - a.count || nameCollator.compare(a.ext, b.ext));
   }, [items, selectedType]);
 
-  // Filter and sort items
+  // Filtering is now a single O(N) scan with zero sorting and zero per-keystroke toLowerCase()
   const filteredItems = useMemo(() => {
-    let result = items;
+    const q = deferredSearch.trim().toLowerCase();
+    const hasType = selectedType !== 'all';
+    const hasExt = selectedExt !== null;
 
-    // Search query using deferred value to keep typing silky smooth
-    const trimmed = deferredSearch.trim();
-    if (trimmed) {
-      const q = trimmed.toLowerCase();
-      result = result.filter(
-        (it) => it.name.toLowerCase().includes(q) || it.relativePath.toLowerCase().includes(q)
-      );
+    if (!q && !hasType && !hasExt) {
+      return sortedEntries.map((e) => e.item);
     }
 
-    // Media type filter
-    if (selectedType !== 'all') {
-      result = result.filter((it) => it.type === selectedType);
+    const out: MediaItem[] = [];
+    for (let i = 0; i < sortedEntries.length; i++) {
+      const entry = sortedEntries[i];
+      if (hasType && entry.item.type !== selectedType) continue;
+      if (hasExt && entry.item.extension !== selectedExt) continue;
+      if (q && !entry.nameLower.includes(q) && !entry.relLower.includes(q)) continue;
+      out.push(entry.item);
     }
-
-    // Extension filter
-    if (selectedExt) {
-      result = result.filter((it) => it.extension === selectedExt);
-    }
-
-    return sortMediaItems(result, sortBy);
-  }, [items, deferredSearch, selectedType, selectedExt, sortBy]);
+    return out;
+  }, [sortedEntries, deferredSearch, selectedType, selectedExt]);
 
   const hasFilterOrSearch = Boolean(search.trim() || selectedType !== 'all' || selectedExt);
 
@@ -127,5 +207,6 @@ export function useMediaFilter(items: MediaItem[], initialSortBy: SortOption = '
     filteredItems,
     hasFilterOrSearch,
     clearFilters,
+    deferredSearch,
   };
 }

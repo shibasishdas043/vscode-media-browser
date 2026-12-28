@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import {
   ZoomIn,
   ZoomOut,
@@ -25,6 +25,10 @@ interface TransformState {
   panY: number;
 }
 
+const MIN_ZOOM = 0.2;
+const MAX_ZOOM = 6;
+const WHEEL_ZOOM_FACTOR = 1.15;
+
 export const ImageViewer: React.FC<ImageViewerProps> = ({
   item,
   prevItem,
@@ -35,10 +39,12 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
   const [isZoomed, setIsZoomed] = useState(false);
   const [checkerboard, setCheckerboard] = useState(true);
   const [fullLoaded, setFullLoaded] = useState(false);
+  const [fullError, setFullError] = useState(false);
   const [placeholderSrc, setPlaceholderSrc] = useState<string | null>(null);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
+  const fullImgRef = useRef<HTMLImageElement | null>(null);
   const zoomLabelRef = useRef<HTMLSpanElement | null>(null);
 
   const transformRef = useRef<TransformState>({
@@ -50,6 +56,7 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
   });
   const dragOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const isDraggingRef = useRef<boolean>(false);
+  const cleanupDragRef = useRef<(() => void) | null>(null);
   const rafRef = useRef<number>(0);
   const willChangeTimerRef = useRef<number | null>(null);
 
@@ -87,8 +94,37 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
     }, 180);
   }, []);
 
-  // Reset transform & resolve instant cached preview when item changes
-  useEffect(() => {
+  const applyZoomAtPoint = useCallback(
+    (nextZoomRaw: number, clientX: number | null, clientY: number | null, animate: boolean) => {
+      const t = transformRef.current;
+      const oldZoom = t.zoom;
+      const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, nextZoomRaw));
+      if (nextZoom === oldZoom) return;
+
+      if (clientX !== null && clientY !== null && containerRef.current) {
+        const rect = containerRef.current.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const mx = clientX - cx;
+        const my = clientY - cy;
+        const scaleRatio = nextZoom / oldZoom;
+        t.panX = t.panX + (mx - t.panX) * (1 - scaleRatio);
+        t.panY = t.panY + (my - t.panY) * (1 - scaleRatio);
+      }
+
+      t.zoom = nextZoom;
+      setIsZoomed(nextZoom > 1);
+      flushTransform(animate);
+    },
+    [flushTransform]
+  );
+
+  // Reset transform & resolve instant cached preview before paint when item changes
+  useLayoutEffect(() => {
+    if (cleanupDragRef.current) {
+      cleanupDragRef.current();
+    }
+
     transformRef.current = {
       zoom: 1,
       rotation: 0,
@@ -97,7 +133,11 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
       panY: 0,
     };
     setIsZoomed(false);
-    setFullLoaded(false);
+    setFullError(false);
+
+    const img = fullImgRef.current;
+    const alreadyLoaded = Boolean(img && img.complete && img.naturalWidth > 0);
+    setFullLoaded(alreadyLoaded);
 
     const immediate = thumbnailManager.getImmediate(item);
     if (immediate && immediate.isCachedThumb) {
@@ -109,10 +149,16 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
       setPlaceholderSrc(null);
     }
 
-    flushTransform(false);
-  }, [item, flushTransform, onDimensionsLoaded]);
+    if (surfaceRef.current) {
+      surfaceRef.current.style.transition = 'none';
+      surfaceRef.current.style.transform = 'translate3d(0px, 0px, 0) scale(1) rotate(0deg) scaleX(1)';
+    }
+    if (zoomLabelRef.current) {
+      zoomLabelRef.current.textContent = '100%';
+    }
+  }, [item, onDimensionsLoaded]);
 
-  // Preload immediate adjacent images (+/- 1) for crisp arrow navigation
+  // Preload immediate adjacent images (+/- 1) for instant arrow navigation
   useEffect(() => {
     const preloadImgs: HTMLImageElement[] = [];
     for (const neighbor of [nextItem, prevItem]) {
@@ -130,7 +176,7 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
     };
   }, [item.id, prevItem, nextItem]);
 
-  // Attach non-passive native wheel listener for smooth zoom without passive intervention
+  // Attach non-passive native wheel listener for smooth cursor-centered multiplicative zoom
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -139,78 +185,105 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
       e.preventDefault();
       activateWillChangeTemporarily();
 
-      const delta = e.deltaY < 0 ? 0.15 : -0.15;
-      const nextZoom = Math.max(0.2, Math.min(6, transformRef.current.zoom + delta));
-      transformRef.current.zoom = nextZoom;
-      setIsZoomed(nextZoom > 1);
-      flushTransform(false);
+      const factor = e.deltaY < 0 ? WHEEL_ZOOM_FACTOR : 1 / WHEEL_ZOOM_FACTOR;
+      applyZoomAtPoint(transformRef.current.zoom * factor, e.clientX, e.clientY, false);
     };
 
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => {
       el.removeEventListener('wheel', onWheel);
     };
-  }, [activateWillChangeTemporarily, flushTransform]);
+  }, [activateWillChangeTemporarily, applyZoomAtPoint]);
 
-  // Clean up animation frames and timers on unmount
+  // Clean up animation frames, timers, and active drag listeners on unmount
   useEffect(() => {
     return () => {
+      if (cleanupDragRef.current) cleanupDragRef.current();
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       if (willChangeTimerRef.current) clearTimeout(willChangeTimerRef.current);
     };
   }, []);
 
-  const handleMouseDown = useCallback(
-    (e: React.MouseEvent) => {
+  const handlePointerDown = useCallback(
+    (e: React.PointerEvent) => {
       if (e.button !== 0) return;
+      if (cleanupDragRef.current) {
+        cleanupDragRef.current();
+      }
+
       isDraggingRef.current = true;
-      setIsDragging(true);
+      if (transformRef.current.zoom > 1) {
+        setIsDragging(true);
+      }
       dragOriginRef.current = {
         x: e.clientX - transformRef.current.panX,
         y: e.clientY - transformRef.current.panY,
       };
-      if (surfaceRef.current) {
-        surfaceRef.current.style.willChange = 'transform';
-      }
+      let moved = false;
 
-      const onWindowMove = (moveEv: MouseEvent) => {
+      const onWindowMove = (moveEv: PointerEvent) => {
         if (!isDraggingRef.current) return;
+        if (!moved) {
+          moved = true;
+          if (surfaceRef.current) {
+            surfaceRef.current.style.willChange = 'transform';
+          }
+        }
         transformRef.current.panX = moveEv.clientX - dragOriginRef.current.x;
         transformRef.current.panY = moveEv.clientY - dragOriginRef.current.y;
         flushTransform(false);
       };
 
-      const onWindowUp = () => {
+      const finishDrag = () => {
         isDraggingRef.current = false;
         setIsDragging(false);
-        if (surfaceRef.current) {
+        if (moved && surfaceRef.current) {
           surfaceRef.current.style.willChange = 'auto';
         }
-        window.removeEventListener('mousemove', onWindowMove);
-        window.removeEventListener('mouseup', onWindowUp);
+        window.removeEventListener('pointermove', onWindowMove);
+        window.removeEventListener('pointerup', finishDrag);
+        window.removeEventListener('pointercancel', finishDrag);
+        window.removeEventListener('blur', finishDrag);
+        cleanupDragRef.current = null;
       };
 
-      window.addEventListener('mousemove', onWindowMove);
-      window.addEventListener('mouseup', onWindowUp);
+      cleanupDragRef.current = finishDrag;
+      window.addEventListener('pointermove', onWindowMove);
+      window.addEventListener('pointerup', finishDrag);
+      window.addEventListener('pointercancel', finishDrag);
+      window.addEventListener('blur', finishDrag);
     },
     [flushTransform]
   );
 
+  const handleDoubleClick = useCallback(
+    (e: React.MouseEvent) => {
+      activateWillChangeTemporarily();
+      if (transformRef.current.zoom > 1.05) {
+        transformRef.current = {
+          ...transformRef.current,
+          zoom: 1,
+          panX: 0,
+          panY: 0,
+        };
+        setIsZoomed(false);
+        flushTransform(true);
+      } else {
+        applyZoomAtPoint(2, e.clientX, e.clientY, true);
+      }
+    },
+    [activateWillChangeTemporarily, applyZoomAtPoint, flushTransform]
+  );
+
   const handleZoomIn = useCallback(() => {
     activateWillChangeTemporarily();
-    const nextZoom = Math.min(transformRef.current.zoom + 0.25, 5);
-    transformRef.current.zoom = nextZoom;
-    setIsZoomed(nextZoom > 1);
-    flushTransform(true);
-  }, [activateWillChangeTemporarily, flushTransform]);
+    applyZoomAtPoint(transformRef.current.zoom * 1.25, null, null, true);
+  }, [activateWillChangeTemporarily, applyZoomAtPoint]);
 
   const handleZoomOut = useCallback(() => {
     activateWillChangeTemporarily();
-    const nextZoom = Math.max(transformRef.current.zoom - 0.25, 0.25);
-    transformRef.current.zoom = nextZoom;
-    setIsZoomed(nextZoom > 1);
-    flushTransform(true);
-  }, [activateWillChangeTemporarily, flushTransform]);
+    applyZoomAtPoint(transformRef.current.zoom / 1.25, null, null, true);
+  }, [activateWillChangeTemporarily, applyZoomAtPoint]);
 
   const handleResetZoom = useCallback(() => {
     activateWillChangeTemporarily();
@@ -237,6 +310,25 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
     flushTransform(true);
   }, [activateWillChangeTemporarily, flushTransform]);
 
+  const showPlaceholder = Boolean(placeholderSrc && (!fullLoaded || fullError));
+  let placeholderWidth: number | undefined;
+  let placeholderHeight: number | undefined;
+  if (
+    showPlaceholder &&
+    item.width &&
+    item.height &&
+    window.innerWidth > 0 &&
+    window.innerHeight > 0
+  ) {
+    const scale = Math.min(
+      1,
+      (window.innerWidth * 0.8) / item.width,
+      (window.innerHeight * 0.75) / item.height
+    );
+    placeholderWidth = Math.max(1, Math.round(item.width * scale));
+    placeholderHeight = Math.max(1, Math.round(item.height * scale));
+  }
+
   return (
     <div
       ref={containerRef}
@@ -248,35 +340,42 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
         position: 'relative',
         overflow: 'hidden',
       }}
-      onMouseDown={handleMouseDown}
+      onPointerDown={handlePointerDown}
+      onDoubleClick={handleDoubleClick}
     >
       {/* Floating Image Control Bar */}
-      <div className="viewer-floating-toolbar" onMouseDown={(e) => e.stopPropagation()}>
-        <button className="viewer-tool-btn" onClick={handleZoomOut} title="Zoom Out (-)">
+      <div
+        className="viewer-floating-toolbar"
+        onPointerDown={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
+      >
+        <button type="button" className="viewer-tool-btn" onClick={handleZoomOut} title="Zoom Out (-)" aria-label="Zoom out">
           <ZoomOut size={13} />
         </button>
         <span ref={zoomLabelRef} className="viewer-zoom-label">
           100%
         </span>
-        <button className="viewer-tool-btn" onClick={handleZoomIn} title="Zoom In (+)">
+        <button type="button" className="viewer-tool-btn" onClick={handleZoomIn} title="Zoom In (+)" aria-label="Zoom in">
           <ZoomIn size={13} />
         </button>
-        <button className="viewer-tool-btn" onClick={handleResetZoom} title="Reset Zoom & Orientation">
+        <button type="button" className="viewer-tool-btn" onClick={handleResetZoom} title="Reset Zoom & Orientation" aria-label="Reset zoom and orientation">
           <Minimize size={13} />
         </button>
 
         <div className="viewer-toolbar-divider" />
 
-        <button className="viewer-tool-btn" onClick={handleRotate} title="Rotate 90°">
+        <button type="button" className="viewer-tool-btn" onClick={handleRotate} title="Rotate 90°" aria-label="Rotate 90 degrees">
           <RotateCw size={13} />
         </button>
-        <button className="viewer-tool-btn" onClick={handleFlip} title="Flip Horizontally">
+        <button type="button" className="viewer-tool-btn" onClick={handleFlip} title="Flip Horizontally" aria-label="Flip horizontally">
           <FlipHorizontal size={13} />
         </button>
         <button
+          type="button"
           className={`viewer-tool-btn ${checkerboard ? 'active' : ''}`}
           onClick={() => setCheckerboard((c) => !c)}
           title="Toggle Checkerboard Transparency"
+          aria-label="Toggle checkerboard transparency"
         >
           <Grid size={13} />
         </button>
@@ -304,16 +403,17 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
             transform: 'translate3d(0px, 0px, 0) scale(1) rotate(0deg) scaleX(1)',
           }}
         >
-          {placeholderSrc && !fullLoaded && (
+          {showPlaceholder && placeholderSrc && (
             <img
               src={placeholderSrc}
               alt=""
               aria-hidden="true"
               style={{
-                position: 'absolute',
-                inset: 0,
-                width: '100%',
-                height: '100%',
+                display: 'block',
+                width: placeholderWidth,
+                height: placeholderHeight,
+                maxWidth: '80vw',
+                maxHeight: '75vh',
                 objectFit: 'contain',
                 userSelect: 'none',
                 pointerEvents: 'none',
@@ -322,11 +422,16 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
           )}
           <img
             key={item.id}
+            ref={fullImgRef}
             src={item.webviewUri}
             alt={item.name}
             decoding="async"
             style={{
-              display: 'block',
+              display: fullError && placeholderSrc ? 'none' : 'block',
+              position: showPlaceholder ? 'absolute' : 'static',
+              inset: showPlaceholder ? 0 : undefined,
+              width: showPlaceholder ? '100%' : undefined,
+              height: showPlaceholder ? '100%' : undefined,
               maxWidth: '80vw',
               maxHeight: '75vh',
               objectFit: 'contain',
@@ -336,10 +441,14 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
             }}
             onLoad={(e) => {
               setFullLoaded(true);
+              setFullError(false);
               const img = e.currentTarget;
               if (img.naturalWidth && img.naturalHeight) {
                 onDimensionsLoaded(img.naturalWidth, img.naturalHeight);
               }
+            }}
+            onError={() => {
+              setFullError(true);
             }}
           />
         </div>

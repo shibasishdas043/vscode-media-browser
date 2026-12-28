@@ -23,12 +23,58 @@ interface WorkerScope {
 }
 
 const workerScope = self as unknown as WorkerScope;
+const MAX_ABORTED_TRACKED = 512;
 const abortedJobs = new Set<string>();
+
+let sharedCanvas: OffscreenCanvas | null = null;
+let sharedCtx: OffscreenCanvasRenderingContext2D | null = null;
+
+function trackAborted(jobId: string): void {
+  abortedJobs.add(jobId);
+  if (abortedJobs.size > MAX_ABORTED_TRACKED) {
+    const oldest = abortedJobs.values().next().value;
+    if (oldest !== undefined) {
+      abortedJobs.delete(oldest);
+    }
+  }
+}
+
+function uint8ToBase64(bytes: Uint8Array): string {
+  const chunkSize = 8192;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...slice);
+  }
+  return btoa(binary);
+}
+
+function getSharedCanvas(
+  width: number,
+  height: number
+): { canvas: OffscreenCanvas; ctx: OffscreenCanvasRenderingContext2D } {
+  if (!sharedCanvas || !sharedCtx) {
+    sharedCanvas = new OffscreenCanvas(width, height);
+    const ctx = sharedCanvas.getContext('2d');
+    if (!ctx) {
+      sharedCanvas = null;
+      throw new Error('OffscreenCanvas 2D context unavailable');
+    }
+    sharedCtx = ctx;
+  } else {
+    if (sharedCanvas.width !== width) sharedCanvas.width = width;
+    if (sharedCanvas.height !== height) sharedCanvas.height = height;
+    sharedCtx.clearRect(0, 0, width, height);
+  }
+  sharedCtx.imageSmoothingEnabled = true;
+  sharedCtx.imageSmoothingQuality = 'medium';
+  return { canvas: sharedCanvas, ctx: sharedCtx };
+}
 
 async function decodeAndResize(
   blob: Blob,
   maxDim: number
-): Promise<{ width: number; height: number; webpBuffer: ArrayBuffer }> {
+): Promise<{ width: number; height: number; webpBuffer: ArrayBuffer; webpBase64: string }> {
   const bitmap = await createImageBitmap(blob);
   const width = bitmap.width;
   const height = bitmap.height;
@@ -39,14 +85,7 @@ async function decodeAndResize(
     const targetW = Math.max(1, Math.round(width * scale));
     const targetH = Math.max(1, Math.round(height * scale));
 
-    const canvas = new OffscreenCanvas(targetW, targetH);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      throw new Error('OffscreenCanvas 2D context unavailable');
-    }
-
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'medium';
+    const { canvas, ctx } = getSharedCanvas(targetW, targetH);
     ctx.drawImage(bitmap, 0, 0, targetW, targetH);
 
     const outBlob = await canvas.convertToBlob({
@@ -54,7 +93,8 @@ async function decodeAndResize(
       quality: 0.82,
     });
     const webpBuffer = await outBlob.arrayBuffer();
-    return { width, height, webpBuffer };
+    const webpBase64 = uint8ToBase64(new Uint8Array(webpBuffer));
+    return { width, height, webpBuffer, webpBase64 };
   } finally {
     bitmap.close();
   }
@@ -70,7 +110,7 @@ workerScope.onmessage = async (event: MessageEvent<WorkerInMessage>) => {
   }
 
   if (msg.type === 'abort') {
-    abortedJobs.add(msg.jobId);
+    trackAborted(msg.jobId);
     return;
   }
 
@@ -108,6 +148,7 @@ workerScope.onmessage = async (event: MessageEvent<WorkerInMessage>) => {
           width: result.width,
           height: result.height,
           webpBuffer: result.webpBuffer,
+          webpBase64: result.webpBase64,
         },
         [result.webpBuffer]
       );

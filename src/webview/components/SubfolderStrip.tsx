@@ -44,8 +44,12 @@ export const SubfolderStrip: React.FC<SubfolderStripProps> = memo(({
 
   // Keep active subfolder chip scrolled into view when navigating
   useEffect(() => {
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     activeChipRef.current?.scrollIntoView({
-      behavior: 'smooth',
+      behavior: prefersReducedMotion ? 'auto' : 'smooth',
       inline: 'nearest',
       block: 'nearest',
     });

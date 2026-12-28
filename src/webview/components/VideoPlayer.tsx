@@ -4,10 +4,10 @@ import {
   Pause,
   Volume2,
   VolumeX,
-  RotateCcw,
-  Maximize
+  RotateCcw
 } from 'lucide-react';
 import { MediaItem } from '../../types';
+import { formatDuration } from '../../utils/formatters';
 
 interface VideoPlayerProps {
   item: MediaItem;
@@ -23,13 +23,17 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ item, onDimensionsLoad
   const [isMuted, setIsMuted] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [isLooping, setIsLooping] = useState(true);
+  const playbackRateRef = useRef(1);
+  playbackRateRef.current = playbackRate;
 
   useEffect(() => {
     setIsPlaying(false);
     setCurrentTime(0);
+    setDuration(0);
     if (videoRef.current) {
       videoRef.current.currentTime = 0;
-      videoRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
+      videoRef.current.playbackRate = playbackRateRef.current;
+      videoRef.current.play().catch(() => {});
     }
   }, [item.id]);
 
@@ -37,9 +41,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ item, onDimensionsLoad
     if (!videoRef.current) return;
     if (isPlaying) {
       videoRef.current.pause();
-      setIsPlaying(false);
     } else {
-      videoRef.current.play().then(() => setIsPlaying(true));
+      videoRef.current.play().catch(() => {});
     }
   };
 
@@ -80,13 +83,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ item, onDimensionsLoad
     }
   };
 
-  const formatTime = (seconds: number) => {
-    if (isNaN(seconds)) return '0:00';
-    const m = Math.floor(seconds / 60);
-    const s = Math.floor(seconds % 60);
-    return `${m}:${s < 10 ? '0' : ''}${s}`;
-  };
-
   return (
     <div
       style={{
@@ -112,10 +108,14 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ item, onDimensionsLoad
           cursor: 'pointer',
         }}
         onClick={togglePlay}
+        onPlay={() => setIsPlaying(true)}
+        onPause={() => setIsPlaying(false)}
+        onEnded={() => setIsPlaying(false)}
         onTimeUpdate={handleTimeUpdate}
         onLoadedMetadata={(e) => {
           const v = e.currentTarget;
-          setDuration(v.duration || 0);
+          v.playbackRate = playbackRateRef.current;
+          setDuration(Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 0);
           if (v.videoWidth && v.videoHeight) {
             onDimensionsLoaded(v.videoWidth, v.videoHeight);
           }
@@ -140,19 +140,20 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ item, onDimensionsLoad
         {/* Scrubber */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <span style={{ fontSize: 11, fontFamily: 'monospace', opacity: 0.7 }}>
-            {formatTime(currentTime)}
+            {formatDuration(currentTime)}
           </span>
           <input
             type="range"
             min={0}
             max={duration || 100}
             step={0.1}
-            value={currentTime}
+            value={Math.min(currentTime, duration || 100)}
             onChange={handleSeek}
+            aria-label="Video seek position"
             style={{ flex: 1, cursor: 'pointer' }}
           />
           <span style={{ fontSize: 11, fontFamily: 'monospace', opacity: 0.7 }}>
-            {formatTime(duration)}
+            {formatDuration(duration)}
           </span>
         </div>
 
@@ -160,17 +161,25 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ item, onDimensionsLoad
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <button
+              type="button"
               className="btn-icon"
               onClick={togglePlay}
               title={isPlaying ? 'Pause' : 'Play'}
-              style={{ width: 34, height: 34, background: 'var(--mb-accent)', color: '#000' }}
+              aria-label={isPlaying ? 'Pause video' : 'Play video'}
+              style={{ width: 34, height: 34, background: 'var(--mb-btn-bg)', borderColor: 'var(--mb-btn-bg)', color: 'var(--mb-btn-fg)' }}
             >
               {isPlaying ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
             </button>
 
             {/* Volume */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 6 }}>
-              <button className="btn-icon" onClick={toggleMute} title={isMuted ? 'Unmute' : 'Mute'}>
+              <button
+                type="button"
+                className="btn-icon"
+                onClick={toggleMute}
+                title={isMuted ? 'Unmute' : 'Mute'}
+                aria-label={isMuted ? 'Unmute video' : 'Mute video'}
+              >
                 {isMuted || volume === 0 ? <VolumeX size={15} /> : <Volume2 size={15} />}
               </button>
               <input
@@ -180,6 +189,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ item, onDimensionsLoad
                 step={0.05}
                 value={isMuted ? 0 : volume}
                 onChange={handleVolumeChange}
+                aria-label="Video volume"
                 style={{ width: 65, cursor: 'pointer' }}
               />
             </div>
@@ -191,6 +201,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ item, onDimensionsLoad
               className="sort-select"
               value={playbackRate}
               onChange={(e) => handleRateChange(Number(e.target.value))}
+              aria-label="Playback speed"
               style={{ padding: '4px 8px', fontSize: 11 }}
             >
               <option value={0.5}>0.5×</option>
@@ -203,9 +214,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ item, onDimensionsLoad
 
             {/* Loop Toggle */}
             <button
+              type="button"
               className={`btn-icon ${isLooping ? 'active' : ''}`}
               onClick={() => setIsLooping(!isLooping)}
               title={isLooping ? 'Loop: ON' : 'Loop: OFF'}
+              aria-label={isLooping ? 'Disable loop' : 'Enable loop'}
             >
               <RotateCcw size={14} />
             </button>

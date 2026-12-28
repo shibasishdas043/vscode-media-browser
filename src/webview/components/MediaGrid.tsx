@@ -1,4 +1,4 @@
-import React, { memo, useRef, useEffect } from 'react';
+import React, { memo, useRef, useLayoutEffect } from 'react';
 import { MediaItem, ViewLayoutMode } from '../../types';
 import { MediaCard } from './MediaCard';
 import { useVirtualGrid } from '../hooks/useVirtualizer';
@@ -11,6 +11,7 @@ interface MediaGridProps {
   fitMode: 'cover' | 'contain';
   scrollContainerRef: React.RefObject<HTMLElement | null>;
   gridRef?: React.RefObject<HTMLDivElement | null>;
+  scrollResetKey?: string;
   onOpenLightbox: (item: MediaItem) => void;
 }
 
@@ -21,6 +22,7 @@ export const MediaGrid: React.FC<MediaGridProps> = memo(({
   fitMode,
   scrollContainerRef,
   gridRef,
+  scrollResetKey,
   onOpenLightbox,
 }) => {
   const internalRef = useRef<HTMLDivElement | null>(null);
@@ -51,16 +53,16 @@ export const MediaGrid: React.FC<MediaGridProps> = memo(({
     layoutOpt.singleColumn
   );
 
-  // Reset scroll to top when items list or layout mode changes
-  const prevItemsRef = useRef<MediaItem[]>(items);
-  const prevLayoutRef = useRef<ViewLayoutMode>(viewLayout);
-  useEffect(() => {
-    if (prevItemsRef.current !== items || prevLayoutRef.current !== viewLayout) {
-      prevItemsRef.current = items;
-      prevLayoutRef.current = viewLayout;
+  // Reset scroll to top before paint only when navigation/filter/sort/layout changes,
+  // preserving scroll position across background watcher refreshes of the same folder.
+  const effectiveResetKey = scrollResetKey ?? `${viewLayout}|${items.length}`;
+  const prevResetKeyRef = useRef<string>(effectiveResetKey);
+  useLayoutEffect(() => {
+    if (prevResetKeyRef.current !== effectiveResetKey) {
+      prevResetKeyRef.current = effectiveResetKey;
       resetScroll();
     }
-  }, [items, viewLayout, resetScroll]);
+  }, [effectiveResetKey, resetScroll]);
 
   const rows: React.ReactNode[] = [];
   if (endRow >= startRow) {

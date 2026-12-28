@@ -64,12 +64,18 @@ export async function deleteFileToTrash(filePath: string): Promise<boolean> {
 }
 
 export async function renameFile(filePath: string, newName: string): Promise<boolean> {
+  const trimmed = (newName || '').trim();
+  if (!trimmed || trimmed === '.' || trimmed === '..' || /[\\/]/.test(trimmed)) {
+    vscode.window.showErrorMessage(`Invalid file name: "${newName}"`);
+    return false;
+  }
+
   try {
     const oldUri = vscode.Uri.file(filePath);
     const dir = path.dirname(filePath);
-    const newUri = vscode.Uri.file(path.join(dir, newName));
+    const newUri = vscode.Uri.file(path.join(dir, trimmed));
     await vscode.workspace.fs.rename(oldUri, newUri, { overwrite: false });
-    vscode.window.setStatusBarMessage(`$(check) Renamed to ${newName}`, 2500);
+    vscode.window.setStatusBarMessage(`$(check) Renamed to ${trimmed}`, 2500);
     return true;
   } catch (err: any) {
     vscode.window.showErrorMessage(`Failed to rename file: ${err?.message || err}`);

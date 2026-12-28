@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Copy, Check, Eye, Code, Grid, Sun, Moon } from 'lucide-react';
 import { MediaItem } from '../../types';
 import { vscode } from '../vscode';
@@ -12,6 +12,7 @@ export const SvgViewer: React.FC<SvgViewerProps> = ({ item, svgCode }) => {
   const [activeTab, setActiveTab] = useState<'visual' | 'code'>('visual');
   const [bgMode, setBgMode] = useState<'checker' | 'dark' | 'light'>('checker');
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     // Request SVG content from extension host
@@ -21,6 +22,14 @@ export const SvgViewer: React.FC<SvgViewerProps> = ({ item, svgCode }) => {
     });
   }, [item.path]);
 
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
   const copySvg = () => {
     if (svgCode) {
       vscode.postMessage({
@@ -28,8 +37,14 @@ export const SvgViewer: React.FC<SvgViewerProps> = ({ item, svgCode }) => {
         text: svgCode,
         message: 'Copied SVG XML code to clipboard',
       });
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
       setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopied(false);
+      }, 2000);
     }
   };
 
@@ -62,16 +77,20 @@ export const SvgViewer: React.FC<SvgViewerProps> = ({ item, svgCode }) => {
       >
         <div style={{ display: 'flex', gap: 4 }}>
           <button
+            type="button"
             className={`btn-icon ${activeTab === 'visual' ? 'active' : ''}`}
             onClick={() => setActiveTab('visual')}
             title="Visual Vector Preview"
+            aria-label="Visual vector preview"
           >
             <Eye size={14} />
           </button>
           <button
+            type="button"
             className={`btn-icon ${activeTab === 'code' ? 'active' : ''}`}
             onClick={() => setActiveTab('code')}
             title="Inspect SVG Source Code"
+            aria-label="Inspect SVG source code"
           >
             <Code size={14} />
           </button>
@@ -81,23 +100,29 @@ export const SvgViewer: React.FC<SvgViewerProps> = ({ item, svgCode }) => {
           <>
             <div style={{ width: 1, height: 16, background: 'rgba(255,255,255,0.2)', margin: '0 4px' }} />
             <button
+              type="button"
               className={`btn-icon ${bgMode === 'checker' ? 'active' : ''}`}
               onClick={() => setBgMode('checker')}
               title="Checkerboard Background"
+              aria-label="Checkerboard background"
             >
               <Grid size={14} />
             </button>
             <button
+              type="button"
               className={`btn-icon ${bgMode === 'dark' ? 'active' : ''}`}
               onClick={() => setBgMode('dark')}
               title="Dark Background"
+              aria-label="Dark background"
             >
               <Moon size={14} />
             </button>
             <button
+              type="button"
               className={`btn-icon ${bgMode === 'light' ? 'active' : ''}`}
               onClick={() => setBgMode('light')}
               title="Light Background"
+              aria-label="Light background"
             >
               <Sun size={14} />
             </button>
@@ -107,7 +132,7 @@ export const SvgViewer: React.FC<SvgViewerProps> = ({ item, svgCode }) => {
         {svgCode && (
           <>
             <div style={{ width: 1, height: 16, background: 'rgba(255,255,255,0.2)', margin: '0 4px' }} />
-            <button className="btn btn-secondary" onClick={copySvg} style={{ padding: '4px 8px', fontSize: 11 }}>
+            <button type="button" className="btn btn-secondary" onClick={copySvg} style={{ padding: '4px 8px', fontSize: 11 }}>
               {copied ? <Check size={13} color="#34d399" /> : <Copy size={13} />}
               <span>{copied ? 'Copied' : 'Copy SVG'}</span>
             </button>

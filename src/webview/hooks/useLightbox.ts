@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useRef } from 'react';
+import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
 import { MediaItem } from '../../types';
 
 export function useLightbox(filteredItems: MediaItem[]) {
@@ -6,8 +6,23 @@ export function useLightbox(filteredItems: MediaItem[]) {
 
   const currentIndex = useMemo(() => {
     if (!lightboxItem) return -1;
-    return filteredItems.findIndex((it) => it.id === lightboxItem.id);
+    const byId = filteredItems.findIndex((it) => it.id === lightboxItem.id);
+    if (byId !== -1) return byId;
+    return filteredItems.findIndex((it) => it.path === lightboxItem.path);
   }, [lightboxItem, filteredItems]);
+
+  // Keep lightbox item synced after in-place file edits, and close cleanly if deleted/filtered out
+  useEffect(() => {
+    if (!lightboxItem) return;
+    if (currentIndex === -1) {
+      setLightboxItem(null);
+      return;
+    }
+    const matched = filteredItems[currentIndex];
+    if (matched && matched.id !== lightboxItem.id) {
+      setLightboxItem(matched);
+    }
+  }, [lightboxItem, currentIndex, filteredItems]);
 
   const currentIndexRef = useRef<number>(-1);
   currentIndexRef.current = currentIndex;

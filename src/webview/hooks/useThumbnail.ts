@@ -2,6 +2,20 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { MediaItem } from '../../types';
 import { thumbnailManager, ResolvedThumbnail } from '../utils/thumbnailManager';
 
+function isSameResolved(
+  a: ResolvedThumbnail | null,
+  b: ResolvedThumbnail | null
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.src === b.src &&
+    a.width === b.width &&
+    a.height === b.height &&
+    a.isCachedThumb === b.isCachedThumb
+  );
+}
+
 export function useThumbnail(item: MediaItem, orderIndex = 0, isPriority = true) {
   const [resolved, setResolved] = useState<ResolvedThumbnail | null>(() =>
     thumbnailManager.getImmediate(item)
@@ -10,13 +24,18 @@ export function useThumbnail(item: MediaItem, orderIndex = 0, isPriority = true)
 
   const orderRef = useRef(orderIndex);
   const priorityRef = useRef(isPriority);
+  const prevItemIdRef = useRef(item.id);
   orderRef.current = orderIndex;
   priorityRef.current = isPriority;
 
   useEffect(() => {
-    setBypassedError(false);
+    if (prevItemIdRef.current !== item.id) {
+      prevItemIdRef.current = item.id;
+      setBypassedError(false);
+    }
+
     const immediate = thumbnailManager.getImmediate(item);
-    setResolved(immediate);
+    setResolved((prev) => (isSameResolved(prev, immediate) ? prev : immediate));
 
     if (item.type !== 'image') {
       return;
@@ -25,7 +44,7 @@ export function useThumbnail(item: MediaItem, orderIndex = 0, isPriority = true)
     const release = thumbnailManager.retain(
       item,
       (res) => {
-        setResolved(res);
+        setResolved((prev) => (isSameResolved(prev, res) ? prev : res));
       },
       orderRef.current,
       priorityRef.current
@@ -61,6 +80,7 @@ export function useThumbnail(item: MediaItem, orderIndex = 0, isPriority = true)
     thumbSrc: resolved?.src ?? null,
     thumbWidth: resolved?.width ?? item.width,
     thumbHeight: resolved?.height ?? item.height,
+    isCachedThumb: Boolean(resolved?.isCachedThumb),
     handleThumbError,
   };
 }

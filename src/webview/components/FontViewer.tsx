@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import { Type, Sparkles } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Type } from 'lucide-react';
 import { MediaItem } from '../../types';
+import { registerDynamicFontFace } from '../utils/typography';
 
 interface FontViewerProps {
   item: MediaItem;
@@ -11,6 +12,11 @@ export const FontViewer: React.FC<FontViewerProps> = ({ item }) => {
   const [sampleText, setSampleText] = useState(
     'The quick brown fox jumps over the lazy dog'
   );
+
+  // Ensure font face is registered even if opened without mounting its grid card first
+  useEffect(() => {
+    registerDynamicFontFace(item.id, item.webviewUri);
+  }, [item.id, item.webviewUri]);
 
   const fontStyleFamily = `Font_${item.id.replace(/[^a-zA-Z0-9]/g, '_')}`;
 

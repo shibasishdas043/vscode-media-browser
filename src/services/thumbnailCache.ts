@@ -38,8 +38,10 @@ export class ThumbnailCacheService implements vscode.Disposable {
   private _initPromise: Promise<void> | null = null;
   private _dirty = false;
   private _flushTimer: NodeJS.Timeout | undefined;
+  private _flushPromise: Promise<void> | null = null;
   private _pruning = false;
   private _disposed = false;
+  private _generation = 0;
 
   constructor(storageRootPath: string) {
     this.cacheDir = path.join(storageRootPath, 'thumb-cache');
@@ -71,6 +73,8 @@ export class ThumbnailCacheService implements vscode.Disposable {
         const parsed = JSON.parse(raw) as PersistedIndex;
 
         if (parsed && parsed.version === CACHE_VERSION && parsed.entries) {
+          // Sort once on load so Map insertion order mirrors LRU order (oldest first)
+          const validEntries: Array<[string, ThumbnailMeta]> = [];
           let total = 0;
           for (const [key, meta] of Object.entries(parsed.entries)) {
             if (
@@ -80,9 +84,13 @@ export class ThumbnailCacheService implements vscode.Disposable {
               typeof meta.bytes === 'number' &&
               typeof meta.lastAccess === 'number'
             ) {
-              this._entries.set(key, meta);
+              validEntries.push([key, meta]);
               total += meta.bytes;
             }
+          }
+          validEntries.sort((a, b) => a[1].lastAccess - b[1].lastAccess);
+          for (const [key, meta] of validEntries) {
+            this._entries.set(key, meta);
           }
           this._totalBytes = total;
         }
@@ -98,7 +106,7 @@ export class ThumbnailCacheService implements vscode.Disposable {
 
   /**
    * Fast in-memory lookup used during folder scans.
-   * Updates lastAccess in memory and returns the cached file path + dimensions if present.
+   * Updates lastAccess and LRU position in memory and returns the cached file path + dimensions if present.
    */
   public getCached(
     filePath: string,
@@ -112,6 +120,9 @@ export class ThumbnailCacheService implements vscode.Disposable {
     if (!meta) return null;
 
     meta.lastAccess = Date.now();
+    // Move to tail so Map preserves strict LRU order for O(k) eviction
+    this._entries.delete(key);
+    this._entries.set(key, meta);
     this._scheduleFlush();
 
     return {
@@ -146,7 +157,10 @@ export class ThumbnailCacheService implements vscode.Disposable {
     webpBuffer: Buffer
   ): Promise<string | null> {
     if (this._disposed || webpBuffer.length === 0) return null;
+    // Capture generation before any await so clear() called synchronously afterwards aborts this put
+    const putGen = this._generation;
     await this.ensureInitialized();
+    if (this._disposed || this._generation !== putGen) return null;
 
     const key = ThumbnailCacheService.buildKey(filePath, size, mtimeMs);
     const thumbPath = path.join(this.cacheDir, `${key}.webp`);
@@ -154,9 +168,16 @@ export class ThumbnailCacheService implements vscode.Disposable {
     try {
       await fs.promises.writeFile(thumbPath, webpBuffer);
 
+      // Guard against clear() or dispose() completing while write was in-flight
+      if (this._disposed || this._generation !== putGen) {
+        await fs.promises.unlink(thumbPath).catch(() => {});
+        return null;
+      }
+
       const previous = this._entries.get(key);
       if (previous) {
         this._totalBytes = Math.max(0, this._totalBytes - previous.bytes);
+        this._entries.delete(key);
       }
 
       const bytes = webpBuffer.length;
@@ -189,12 +210,17 @@ export class ThumbnailCacheService implements vscode.Disposable {
   }
 
   public async clear(): Promise<void> {
+    this._generation++;
     this._entries.clear();
     this._totalBytes = 0;
     this._dirty = false;
     if (this._flushTimer) {
       clearTimeout(this._flushTimer);
       this._flushTimer = undefined;
+    }
+
+    if (this._flushPromise) {
+      await this._flushPromise.catch(() => {});
     }
 
     try {
@@ -221,22 +247,43 @@ export class ThumbnailCacheService implements vscode.Disposable {
   }
 
   public async flushIndex(): Promise<void> {
-    if (!this._dirty || !this._initialized) return;
-    this._dirty = false;
+    if (!this._initialized) return;
+    while (this._flushPromise) {
+      await this._flushPromise;
+    }
+    if (!this._dirty) return;
 
-    const indexPath = path.join(this.cacheDir, INDEX_FILE_NAME);
-    const tempPath = path.join(this.cacheDir, `${INDEX_FILE_NAME}.tmp`);
+    this._flushPromise = (async () => {
+      const flushGen = this._generation;
+      while (this._dirty && !this._disposed && this._generation === flushGen) {
+        this._dirty = false;
+        const indexPath = path.join(this.cacheDir, INDEX_FILE_NAME);
+        const tempPath = path.join(this.cacheDir, `${INDEX_FILE_NAME}.tmp`);
+
+        try {
+          await fs.promises.mkdir(this.cacheDir, { recursive: true });
+          const payload: PersistedIndex = {
+            version: CACHE_VERSION,
+            entries: Object.fromEntries(this._entries),
+          };
+          await fs.promises.writeFile(tempPath, JSON.stringify(payload), 'utf8');
+          if (this._generation !== flushGen) {
+            await fs.promises.unlink(tempPath).catch(() => {});
+            break;
+          }
+          await fs.promises.rename(tempPath, indexPath);
+        } catch (err) {
+          this._dirty = true;
+          console.warn('Failed to flush thumbnail cache index:', err);
+          break;
+        }
+      }
+    })();
 
     try {
-      await fs.promises.mkdir(this.cacheDir, { recursive: true });
-      const payload: PersistedIndex = {
-        version: CACHE_VERSION,
-        entries: Object.fromEntries(this._entries),
-      };
-      await fs.promises.writeFile(tempPath, JSON.stringify(payload), 'utf8');
-      await fs.promises.rename(tempPath, indexPath);
-    } catch (err) {
-      console.warn('Failed to flush thumbnail cache index:', err);
+      await this._flushPromise;
+    } finally {
+      this._flushPromise = null;
     }
   }
 
@@ -247,22 +294,30 @@ export class ThumbnailCacheService implements vscode.Disposable {
     }
 
     this._pruning = true;
+    const pruneGen = this._generation;
     try {
-      const sorted = Array.from(this._entries.entries()).sort(
-        (a, b) => a[1].lastAccess - b[1].lastAccess
-      );
-
-      for (const [key, meta] of sorted) {
+      // Map is maintained in strict LRU order (oldest entries first)
+      const toRemove: string[] = [];
+      for (const [key, meta] of this._entries.entries()) {
         if (this._totalBytes <= PRUNE_TARGET_BYTES && this._entries.size <= PRUNE_TARGET_ENTRIES) {
           break;
         }
         this._entries.delete(key);
         this._totalBytes = Math.max(0, this._totalBytes - meta.bytes);
-        await fs.promises.unlink(path.join(this.cacheDir, `${key}.webp`)).catch(() => {});
+        toRemove.push(key);
       }
 
-      this._dirty = true;
-      await this.flushIndex();
+      if (toRemove.length > 0) {
+        await Promise.all(
+          toRemove.map((key) =>
+            fs.promises.unlink(path.join(this.cacheDir, `${key}.webp`)).catch(() => {})
+          )
+        );
+        if (!this._disposed && this._generation === pruneGen) {
+          this._dirty = true;
+          await this.flushIndex();
+        }
+      }
     } finally {
       this._pruning = false;
     }
